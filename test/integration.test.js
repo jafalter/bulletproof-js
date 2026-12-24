@@ -13,16 +13,16 @@ const ec = new EC('secp256k1');
 
 const fixtures_dir = path.join(__dirname, 'fixtures');
 const tx = JSON.parse(fs.readFileSync(fixtures_dir + '/transaction.tx'), 'utf-8');
+const libsecProofs = JSON.parse(fs.readFileSync(fixtures_dir + '/libsec_proofs.json', 'utf-8'));
 const serUncProof = fs.readFileSync( fixtures_dir+ '/uncompressed_proof.json', 'utf-8');
 
 describe('Integration Tests with other bulletproof libraries', () => {
 
-    // Skipped until #2 is finished, the challenges are not calculated like in libsec yet
-    it.skip('Should be able to verify a proof created with secp256k1-zkp', () => {
+    it('Should be able to verify a proof created with secp256k1-zkp', () => {
         const hexproof = tx.tx.body.outputs[0].proof;
         const prf = CompressedBulletproof.fromByteString(hexproof, 5);
 
-        const V = ec.keyFromPublic("02eb754605d4c5453788549d01583c79ebfcb3a5c0a48d5bdb6b52d3bc9eb8e0e0", 'hex').pub;
+        const V = Utils.decodeCommitment(tx.tx.body.outputs[0].commit);
         assert(prf.verify(V, 0n, 64n, constants.gens.G, constants.gens.H));
     });
 
@@ -59,38 +59,13 @@ describe('Integration Tests with other bulletproof libraries', () => {
        assert(pcJS.eq(pcC));
     });
 
-    // Skipped until #2 is finished, A, S and mu still differ from libsec
-    it.skip('Should create the same proof as in libsec with the same inputs and randomness', () => {
+    it('Should create the same proof as in libsec with the same inputs and randomness', () => {
         const x = BigInt('0x2020206920616d206e6f74206120626c696e64696e6720666163746f72202020');
         const value = BigInt('0x00000000000000000000000000000000000000000000000000000000000004d2');
         const V = ec.keyFromPublic("0364c55f631b81fa2a968cbbafba5451105296fa8cee86206b3afe51d28b11e52c", 'hex').pub;
         const low = 0n;
         const upper = 64n;
         let rindex = -1;
-
-        // Mocked Fiat Shamir challenges
-        const challenges = [
-            '0x842f1f239a2f7b80c4440bf6e13cbce04dbbaf0881b9461562feddb2f1c7dee0', // y
-            '0xfc627bbf2da06d27e4e21fe4c02fa451d37c138a297d61c1d610c31ef4491a4c', // z
-            '0xc48d298bd9d2be7f978a6907806bca9e1fe255e269d53124ec42f78d2046e690', // x
-            '0x842f1f239a2f7b80c4440bf6e13cbce04dbbaf0881b9461562feddb2f1c7dee0', // y
-            '0xfc627bbf2da06d27e4e21fe4c02fa451d37c138a297d61c1d610c31ef4491a4c', // z
-            '0xc48d298bd9d2be7f978a6907806bca9e1fe255e269d53124ec42f78d2046e690', // x
-            '0xbc8828b1ba7fc26a47af1017b4204eb9d9275d98d80554d50494f21125d599c9', // w (ux)
-            '0xddd4b710dfd9de1b3214554b8c8ec0a278c5a37bfa4bffde1d82a25504c10031', // u0
-            '0xbb3bd7e8a6850c4817ab93e75b9f7e5a63cce59f427986b910695ca3d40c5517', // u1
-            '0x7e810d217e36ea0676a7f7a9dab5e0eca71b0c43b79329bfe1a65b2c349accec', // u2
-            '0x76fb781fc1ed625cb5015f47339f425f858b338bdab939f9a0c101d8eac729bb', // u3
-            '0x8cd6b809b8f55d12fccffba09d0a80a78ba06efa7a8bbea6e389c4020c62a355', // u4
-            '0x842f1f239a2f7b80c4440bf6e13cbce04dbbaf0881b9461562feddb2f1c7dee0', // y
-            '0xfc627bbf2da06d27e4e21fe4c02fa451d37c138a297d61c1d610c31ef4491a4c', // z
-            '0xc48d298bd9d2be7f978a6907806bca9e1fe255e269d53124ec42f78d2046e690', // x
-            '0x842f1f239a2f7b80c4440bf6e13cbce04dbbaf0881b9461562feddb2f1c7dee0', // y
-            '0xfc627bbf2da06d27e4e21fe4c02fa451d37c138a297d61c1d610c31ef4491a4c', // z
-            '0xc48d298bd9d2be7f978a6907806bca9e1fe255e269d53124ec42f78d2046e690', // x
-        ];
-        const origChallenge = Utils.getFiatShamirChallengeTranscript;
-        Utils.getFiatShamirChallengeTranscript = () => BigInt(challenges.shift());
 
         // Mocked randomness
         const randomness = [
@@ -231,15 +206,40 @@ describe('Integration Tests with other bulletproof libraries', () => {
         const prf = ProofFactory.computeBulletproof(value, x, V, constants.gens.H, constants.gens.G, low, upper, constants.secp256k1.n, true, () => {
             // All randomness is fixed with the values from libsec test
             rindex++;
-            return randomness[rindex];
+            // libsec hides the value in alpha, so it can be recovered from the proof later
+            return rindex === 0 ? randomness[rindex] - value : randomness[rindex];
         });
         const compr = prf.compressProof(V, constants.gens.G, constants.gens.H, true);
-        Utils.getFiatShamirChallengeTranscript = origChallenge;
         const bytes = compr.toBytes();
         const libsecbytes = '25e5c9cf69466a75d725d7006ef0f5ee57e5bd4ad0e18de257331ae3f265afabf9f3bee4cd8f183e2cbf60cf08191bf323f7ffe59d5a350d2af8a12ac0abf5ed04920a7d89bda141d43d950061a72dd73363c7cb8ee71054a649d7762ad6c70139256c25fff3a4e2e70590ad99a1a035558821418e19adc740579080da5a44a03252aa74c248c889c0b1da8a05038dc0434535fa922a2ad1528d40a048976c2c7d59de0212236c0b796850ab4719bd482a88bd837e7ea2ef2d54c8b9b765b91d835a09346ff7bd9bbc43af274ecdc6c2a52bbaa019f729fc25348f5cfdf159703757ab66f4e49c88a203f1eecfa679e763b1100f90e0afef9ccc1ec2cf74cf17ed8cf53af8bda5197c0f6bf5e428e7350b7f43f896d687fd506bc5730b838ac87f3ad8399b3f7c36685fa465104cc02b9884990ec2cb008c205748bacf31329815959cf25783104af70d5c46d3af1f378202f59c80a7df7bacb0ba24ad82f61bfd2500a175e4766e36933c00aa65a570aadf4d3cd9782bc6dc670db94ea3d13d08780538d99cf14b1b48ead09f8eb4acf4fda16d571fb611eef3a13beacc935fe6b29b34496b6840520fbb7b142e672989a6888240d385408924ae24ffc2e015c5be7076c4624a5a75d566f865c600e3a078318ede63c1c7cf8027b3a5f1b55ca693a5090e7c9e534cfa7926d746ede5298b60ccbbfb1c3162073bf55e9d60550baf5be0448c8e9f6399d9ecfb538d0a17834c2514d25bc3011e45f307f68345b321bb43c00c3aaf1ed81fd8611497489ba93096ee16d58b2a0935c1f186cf7e5f7e4c29eb1b93bfdfe8bbb1178792f00a33b6c7469f142521e3cbdd49d69720a0edead54b963388506a291843f296d02eb533ec2ca5a1dbdc3294a8f0976aa9024901e52f7763cfc51345fc032297c5f8033da4fb0f3f6e14b2afaddd5b9e9c6cd8dc';
-        const comprC = CompressedBulletproof.fromByteString(libsecbytes, 5);
-        console.log(compr.toJson(true));
-        console.log(comprC.toJson(true));
         assert(libsecbytes === bytes);
+    }).timeout(20000);
+
+    describe('Proofs created with secp256k1-zkp (libsec_proofs.json)', () => {
+        for( let p of libsecProofs ) {
+            const V = Utils.decodeCommitment(p.commit);
+            const up = BigInt(p.bits);
+            const rounds = Math.log2(p.bits) - 1;
+
+            it('Should verify the ' + p.bits + ' bit proof for ' + p.value, () => {
+                assert(Utils.getPedersenCommitment(BigInt(p.value), BigInt('0x' + p.blind), constants.secp256k1.n, constants.gens.G, constants.gens.H).eq(V));
+                assert(Utils.encodeCommitment(V) === p.commit);
+                const prf = CompressedBulletproof.fromByteString(p.proof, rounds);
+                assert(prf.toBytes() === p.proof);
+                assert(prf.verify(V, 0n, up, constants.gens.G, constants.gens.H));
+                assert(!prf.verify(V.neg(), 0n, up, constants.gens.G, constants.gens.H));
+            }).timeout(20000);
+        }
+
+        it('Should reject incorrectly encoded proofs', () => {
+            const p = libsecProofs[0].proof;
+            const n = constants.secp256k1.n.toString(16);
+            assert.throws(() => CompressedBulletproof.fromByteString(p.slice(2)));
+            assert.throws(() => CompressedBulletproof.fromByteString(p + '00'));
+            assert.throws(() => CompressedBulletproof.fromByteString(p, 4));
+            assert.throws(() => CompressedBulletproof.fromByteString('zz' + p.slice(2)));
+            assert.throws(() => CompressedBulletproof.fromByteString(n + p.slice(64)));
+            assert.throws(() => Utils.decodeCommitment('02' + libsecProofs[0].commit.slice(2)));
+        });
     });
 });

@@ -56,93 +56,51 @@ class CompressedBulletproof extends RangeProof {
      *
      * @param str {string}
      * @param nmbrRounds {int} the number of inner product rounds
-     * @param order {BigInt}
      * @return {CompressedBulletproof}
+     * @throws {Error} if the string is not a correctly encoded proof
      */
-    static fromByteString(str, nmbrRounds, order=secp256k1.n) {
-        // First we parse two 32 byte scalars
-        const tauhex = str.substr(0,64);
-        const tauneg = BigInt('0x' + tauhex);
-        const tau = cryptoutils.modInv(tauneg, order);
-        const muhex = str.substr(64, 64);
-        const muneg = BigInt('0x' + muhex);
-        const mu = cryptoutils.modInv(muneg, order);
-
-        // Now we parse the points A, S, T1 and T2 with one byte offset
-        const offset = str.substr(128, 2);
-        let binoffset = parseInt(offset, 16).toString(2);
-        binoffset = binoffset.padStart(8, '0');
-
-        const Ahex = str.substr(128 + 2, 64);
-        const Aflag = binoffset.charAt(7) === '1' ? '03' : '02';
-        const Acompr = Aflag + Ahex;
-        const A = ec.keyFromPublic(Acompr, 'hex').pub;
-
-        const Shex = str.substr(128 + 2 + 64, 64);
-        const Sflag = binoffset.charAt(6) === '1' ? '03' : '02';
-        const Scompr = Sflag + Shex;
-        const S = ec.keyFromPublic(Scompr, 'hex').pub;
-
-        const T1hex = str.substr(128 + 2 + 64 * 2, 64);
-        const T1flag = binoffset.charAt(5) === '1' ? '03' : '02';
-        const T1compr = T1flag + T1hex;
-        const T1 = ec.keyFromPublic(T1compr, 'hex').pub;
-
-        const T2hex = str.substr(128 + 2 + 64 * 3, 64);
-        const T2flag = binoffset.charAt(4) === '1' ? '03' : '02';
-        const T2compr = T2flag + T2hex;
-        const T2 = ec.keyFromPublic(T2compr, 'hex').pub;
-
-        // Now parse the dot product
-        const dothex = str.substr(128 + 2 + 64*4, 64);
-        const dot = BigInt('0x' + dothex);
-
-        // Now parse the end vectors
-        const a0hex = str.substr(128 + 2 + 64*4 + 64, 64);
-        const b0hex = str.substr(128 + 2 + 64*4 + 64 + 64, 64);
-        const a1hex = str.substr(128 + 2 + 64*4 + 64 + 64*2, 64);
-        const b1hex = str.substr(128 + 2 + 64*4 + 64 + 64*3, 64);
-        const a0 = BigInt('0x' + a0hex);
-        const b0 = BigInt('0x' + b0hex);
-        const a1 = BigInt('0x' + a1hex);
-        const b1 = BigInt('0x' + b1hex);
-
-        // Now we parse the commitments of the inner product proof
-        const offsetbytes = Math.ceil((nmbrRounds * 2) / 8);
-        const offsets = [];
-        let startIndex = 128 + 2 + 64*4 + 64 + 64*4;
-        for( let i = 0; i < offsetbytes * 2; i = i +2 ) {
-            const offsethex = str.substr(startIndex + i, 2);
-            const offsetbin = parseInt(offsethex, 16).toString(2);
-            offsets.push(offsetbin.padStart(8, '0'));
+    static fromByteString(str, nmbrRounds=5) {
+        const nmbrPoints = nmbrRounds * 2;
+        const signBytes = Math.ceil(nmbrPoints / 8);
+        if( !/^[0-9a-f]*$/i.test(str) || str.length !== 2 * (7 * 32 + 1 + 4 * 32 + signBytes + nmbrPoints * 32) ) {
+            throw new Error("Invalid proof length or encoding");
         }
-        let oindex = 0;
-        let counter = 0;
-        const terms = [];
-        startIndex += offsetbytes * 2;
-        for( let j = 0; j < nmbrRounds; j++ ) {
-            if( counter >= 8 ) {
-                oindex++;
-                counter = 0;
+        let pos = 0;
+        const read = (bytes) => {
+            pos += bytes * 2;
+            return str.substring(pos - bytes * 2, pos);
+        };
+        const readScalar = () => {
+            const s = BigInt('0x' + read(32));
+            if( s >= secp256k1.n ) { throw new Error("Scalar is bigger than the group order"); }
+            return s;
+        };
+        // Points start with a bitfield, a bit is set if the y coordinate is not a square
+        const readPoints = (nmbr) => {
+            const signs = read(Math.ceil(nmbr / 8)).match(/../g).map((b) => parseInt(b, 16));
+            const points = [];
+            for( let i = 0; i < nmbr; i++ ) {
+                const isSquare = ((signs[Math.floor(i / 8)] >> (i % 8)) & 1) === 0;
+                points.push(Utils.decodePoint(read(32), isSquare));
             }
-            const Lihex = str.substr(startIndex, 64);
-            const Liflag = offsets[oindex].charAt(7 - counter) === '1' ? '03' : '02';
-            const Licompr = Liflag + Lihex;
-            const Li = ec.keyFromPublic(Licompr, 'hex').pub;
-            counter++;
-            const Rihex = str.substr(startIndex + 64, 64);
-            const Riflag = offsets[oindex].charAt(7 - counter) === '1' ? '03' : '02';
-            const Ricompr = Riflag + Rihex;
-            const Ri = ec.keyFromPublic(Ricompr, 'hex').pub;
-            startIndex += 64 * 2;
-            counter++;
-            terms.push( {
-                L : Li,
-                R : Ri
-            })
-        }
+            return points;
+        };
 
-        return new CompressedBulletproof(A, S, T1, T2, dot, tau, mu, a0, b0, a1, b1, terms, secp256k1.n);
+        // taux and mu are negated so the verifier doesn't have to
+        const taux = Maths.mod(-readScalar(), secp256k1.n);
+        const mu = Maths.mod(-readScalar(), secp256k1.n);
+        const [A, S, T1, T2] = readPoints(4);
+        const dot = readScalar();
+        const a0 = readScalar();
+        const a1 = readScalar();
+        const b0 = readScalar();
+        const b1 = readScalar();
+        const points = readPoints(nmbrPoints);
+        const terms = [];
+        for( let i = 0; i < nmbrPoints; i += 2 ) {
+            terms.push({ L : points[i], R : points[i + 1] });
+        }
+        return new CompressedBulletproof(A, S, T1, T2, dot, taux, mu, a0, b0, a1, b1, terms, secp256k1.n);
     }
 
     /**
@@ -197,12 +155,12 @@ class CompressedBulletproof extends RangeProof {
         for( let t of this.ind ) { points.push(t.L, t.R); }
         if( !ProofUtils.isWellFormed(this, points) ) { return false; }
 
-        const { T, y, z, x } = ProofUtils.getChallenges(this, V, up, blindGen, valueGen);
+        const { T, y, z, x } = ProofUtils.getChallenges(this, V, valueGen);
 
         // Indeterminate variable w
         const w = ProofUtils.getInnerProductChallenge(T, this);
         const wBN = Utils.toBN(w);
-        const Q = valueGen.mul(wBN);
+        const Q = blindGen.mul(wBN);
 
         // Now we verify that t() is the right polynomial
         const zsq = Maths.mod(z ** 2n, this.order);
@@ -243,8 +201,7 @@ class CompressedBulletproof extends RangeProof {
 
         // Get challenges u_k via Fiat Shamir
         for( let i = 0; i < this.ind.length; i++ ) {
-            T.addPoint(this.ind[i].L);
-            T.addPoint(this.ind[i].R);
+            T.addPoints(this.ind[i].L, this.ind[i].R);
             this.ind[i].u = Utils.getFiatShamirChallengeTranscript(T, this.order);
         }
 
@@ -267,9 +224,9 @@ class CompressedBulletproof extends RangeProof {
             const Hhi = new PointVector();
             const Hlo = new PointVector();
 
-            const half = Gsum.length() / 2;
+            // Fold neighbouring elements, lo are the even and hi the odd ones
             for( let j = 0; j < Gsum.length(); j++ ) {
-                if( j < half ) {
+                if( j % 2 === 0 ) {
                     Glo.addElem(Gsum.get(j));
                     Hlo.addElem(Hsum.get(j));
                 }
@@ -333,8 +290,8 @@ class CompressedBulletproof extends RangeProof {
             this.dot === e.dot &&
             this.taux === e.taux &&
             this.mu === e.mu &&
-            this.a0 === e.a0 &&
-            this.b0 === e.b0 &&
+            this.a.equals(e.a) &&
+            this.b.equals(e.b) &&
             this.order === e.order;
     }
 
@@ -366,22 +323,24 @@ class CompressedBulletproof extends RangeProof {
         return pp ? JSON.stringify(obj, null, 2) : JSON.stringify(obj);
     }
 
+    /**
+     * Serialize the proof like secp256k1-zkp
+     *
+     * @return {string} hex encoded proof
+     */
     toBytes() {
-        // First we have dot and tx_bf (negate?)
+        // taux and mu are negated so the verifier doesn't have to
         let byteString = "";
-        const tauxneg = cryptoutils.modInv(this.taux, this.order);
-        byteString += Utils.encodeBigIntScalar(tauxneg);
-        // mu scalar
-        const muneg = cryptoutils.modInv(this.mu, this.order);
-        byteString += Utils.encodeBigIntScalar(muneg);
+        byteString += Utils.encodeBigIntScalar(Maths.mod(-this.taux, this.order));
+        byteString += Utils.encodeBigIntScalar(Maths.mod(-this.mu, this.order));
         // Now we encode commitments A,S,T1,T2
         byteString += Utils.encodePoints([this.A, this.S, this.T1, this.T2]);
         // dot
         byteString += Utils.encodeBigIntScalar(this.dot);
         // End vector elements
         byteString += Utils.encodeBigIntScalar(this.a.get(0));
-        byteString += Utils.encodeBigIntScalar(this.b.get(0));
         byteString += Utils.encodeBigIntScalar(this.a.get(1));
+        byteString += Utils.encodeBigIntScalar(this.b.get(0));
         byteString += Utils.encodeBigIntScalar(this.b.get(1));
         // Li, Ri
         const points = [];

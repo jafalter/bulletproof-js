@@ -16,8 +16,6 @@ library in any [Webview or Browser supporting BigInts](https://developer.mozilla
 Contribution and code reviews are always welcome.  
 
 Current open points:
-* Getting the proofs compatible with other
- implementations ([secp2561-zkp](https://github.com/mimblewimble/secp256k1-zkp/blob/master/libsecp256k1.pc.in))
 * Implementing optimization on verifier side
 * Support for other curves
 * Adding capabilities of creating proofs for arbitraray ranges. (Currently only 0 - n-1 supported)
@@ -101,43 +99,62 @@ console.log(compr_proof.verify(V, low, upper) ? 'Valid proof' : 'Invalid Proof')
 Execution output:
 ```
 {
-  "A": "041cef0f3c86a6a9e4360165d8f273f63da6fd65e1f86fc7dc7d12ef1a872a3186434840f4fceff49f43239d0566dc4e93f92f7535feb32f7881d7af61b2f1b472",
-  "S": "04d8b5ed31e5b8680a84589875a24eccbb26d8e922111ef548d9d63c018502d9954bf144a7ed5ebab8776534ced9b6da2cc7920addd9d863e754e782563e063b28",
-  "T1": "0442997e83f3a921afce556f607432490bc5372016b4e5941c76e6424809fe7a2c6f760ff52cd7f46b9b4321a818cc35c1519f50911657c18bd4760111c64df261",
-  "T2": "04f33f66b6c21ed3f43d81a34dba3ce1e7210c4511ba453bc1863fb66ab5f6170eb9ed835b35004c9b81e594baeeca2a3adf003d62a83111b5607ffc074d30f6d6",
-  "dot": "0xed16f76e21ec4f1b21008ca5aeec50169ecfe3f3ce5c81cb58715ce29c534692",
-  "taux": "0x4a749f68261a84f6f051a7bb183a502c61d4a8693c0099ec081dd860594d4ab0",
-  "mu": "0xb6f0d094e4393b559234d17223faf17663a444449c65c9e6a51fc34286df84be",
-  "a0": "0x8d9c8943177a0949f47d9df55162a3ae750bc5a0b551f27c611d04a2ef275cb3",
-  "b0": "0xeda7797a7851433e187fc522727294c78691c4d43b5bec56ade2ea4970f99c9f",
-  "a1": "0x3542706495e60a697fe72d3b77be19a1697dc043264aa1adde5f5101ea11a77a",
-  "b1": "0xc4823f051187a74b6fc5337ab86bee4c909147efa8429671bfb7dc7fb39d5fbe",
+  "A": "04a0be830bd12dd3a8ac2c31f2ea97ae5cdc5f34fd96569cd2d5ad0afb2f2b5f2ca091de98a5bbbe4f205c953d84876c248ba08fb0730e624b9e7ffa0462f86374",
+  "S": "0464aa436f333a151b4635098f326a3e0ab2f96ef92e7a9445310cc5ad25255d9ea32c6e610922da803b5e6d98016c961c95e9631b834ce96eef8f74bc9333781c",
+  "T1": "04ac0cb0c2d3a8be156f614c6f17a5f1711bdc670dc24a0e9faa5d7a7a26d2486c0bfe6a3de585b6f62f0a65168e729df7cbb20604354a3c98c55468dd64c6a693",
+  "T2": "043659c86c8ec8d15435b8e35bc846aaf8431abeb80efe72ffb4cc7c85bf7b9fff63137736fa82db3ee2c132b2315b512c288fcfb07ba97ac608f41f8ae8083122",
+  "dot": "0x2892503dba9b5e0fd4f3f00ba385b56723635eb03f55e791ff29af667c1609fb",
+  "taux": "0x26041802e538461fa723ee9829deee56b46a0f6e8619b5768b139a37ad16a70c",
+  "mu": "0xfdf68f042050c798d1ae3f7ad820cfcde392b6a3435b6679b4980a241c9a2c7e",
+  "a0": "0x25baaba0b20722872cee91d91803261b259feffb08dadf64828b5450bdcd5d8d",
+  "b0": "0x7a132a74ca99144f211af982f535cef6270b879883ce1b0951fbfd141a2aeaa0",
+  "a1": "0x22033c7fd0164f8aa41e965092aa0fc3a7b6d119bfec532b32dcebccf7299fae",
+  "b1": "0x6722435851f2d585a1452b3c0a8a912a462bc34da3ca50072c707febf0b89590",
   "ind": [
     {
-      "L": "046a574869656b06aa23b9dc43429bb54955ef7609ff95876e336b90b6a87e1b125220aa10d8ec08b6c9d366ec8795cd17536c03811b3613beae15d8ea067f03a7",
-      "R": "04a046038dba058bbdad9434ddd32bc998a3221c490d4c84579dac927a45a84706489ee41856b1c205947602638389bd5d5c9fb8c5a089ac782d2ffa5d280bc9b7"
+      "L": "047ad20251fb517a3336bc171dda6364ddcaa62dd090e5d6c2642b9a3359ede940304ccbf618a274b1708a96617c5ebbf6e89a9ba20e14c8383c0cdcad26606822",
+      "R": "04479cf16c8e00b82cbaccde2f77fd188d50829a44892400b62852d803e9705080c224dfc64f76e00ab26e813c90e322d8912648a5996d057dc0703998c8ce9eb8"
     },
     {
-      "L": "04a66efd7277d609d39e33ea69571aeee83e5e75cf05816462162e743c5db8421a58718a0404f6cf2af88fbbc7031dbc5203b71017ee2a58a4111fa6e59b49f5f4",
-      "R": "049be0c97a723296b1f43886392558ad0c07ebcc7f9e657c4c9ef76b76618e6bdb9fe2fc809cf5d2676869703b7e6ccfb75b3ebd93b971b9d8a0c3442d168484ed"
+      "L": "04a8e1ff0680c99e6d6ef0482efd71f0945ae6ac7d49f75c57ba22d354208fa35ec9272332c7c7f81c3beaf4ca0b6461bb6cdee00d06d1de6338a77ad0909d7826",
+      "R": "044005b6be7e25f236957b19077e84b99521dca98444410f72e1e14a972766b93dcc727e357b7a0b06c29537aa619e8c126abc988fb659b9c5cd543c17f50c980d"
     },
     {
-      "L": "045360d8afbf4395ff3f85e6273d8e5a8190b74ccefa3e73c9f82f51cf6cb22cf79482ee5725744ccfaedbef0eae98c72afc82416e7474b6a2ffdf9b2aa1be5d79",
-      "R": "042da9ba57318dbd0e40d41d65a87744359d1db63c9e6d882ae2a2a0489a9f21b702c86c5f8f8d66ea52a38fbf6caa63de3110f355568c09f8456cada759b2a8fc"
+      "L": "045b7b24660aa152e01c07ff5e9dfd3946008d9bab2d0ac5cf43ffb6d8f110a61d6fec73fdaa7b16d7c08878b7a732cda4f4246d87cbd150e3009a56af77f302d4",
+      "R": "045c724343b2edae34b3a3414d631f7137e6514252490ac7de356c6665832fb2150a8fe0d8596e4dd8eb6be589850d04176108dec0a7041e69702e556a30aabc6c"
     },
     {
-      "L": "0444f9f1e80cbb3437e1861af9b5b0c65de1b4ab6927bceb992a96e6e440b9ac51fe28006325e2d6a9816b849db3e2c7510a5d6f0ececa01070af76795ba6ec55d",
-      "R": "047a0f0db388660ba1c7b1419e12b1f6fab08fd9ed0644fac4fda44cd7e05447ef250d588404eaf46a526743fde2850644055210cc8bce164be863dc809b979833"
+      "L": "04447cdd7bd10571c6eddc7e2751d1907c2f37af707a03abb46f620e0a8f198eb9b0ee480204bb3abd797a8989369aa77a3ad5c64d5e346461abe63f24359b626d",
+      "R": "04bb6b3834b81953b9903499e13ad24c7a67f070b906bb0814f1bc59c4760351131a23e10da61abeac618e4f7fa25828c0154504f962878aa1109273edd47bbed1"
     },
     {
-      "L": "045b18202455cae3ae146ba68e454e3bc91dc0b9ca5316e10c221390a76f5b223ff5d06ea8154b125dbfd5e4b23aa5dbf0b1af2df5b709472543d39981287ba02d",
-      "R": "048d3928eea2f404de8cf01a7c3ffa645d517e759fcc02c9c7af30659ec82b280933acb4d18b4091d5bffe7536a864c8e60c902458a86907a1ac29f6d0be3c0aae"
+      "L": "0432d10f2d7f9d6aac9af3d6f4a3807a0d0d9bea84b8d237a03086184836ca7c7f63e1876eb2949e0055c74249ccca144113659b3fafbea4a0f0e8190de19aca2e",
+      "R": "0409066e22f5b6e584ecdea006fbec0cb1bf0b8d59ee0a454d3c47bd2ccda6f9038ac01e992d1417ab697a9b207c14c1db2b0cbf3990049a49c4afe732125844aa"
     }
   ],
   "order": "0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"
 }
 Valid proof
 ```
+
+### Compatibility with secp256k1-zkp and Grin
+
+Compressed proofs use the same format as [secp256k1-zkp](https://github.com/mimblewimble/secp256k1-zkp) (see [PROOF_FORMAT.md](PROOF_FORMAT.md)).
+Grin uses `H` as generator for the value and `G` for the blinding factor, so they have to be swapped:
+
+```javascript
+// Verify a proof of a Grin output
+const V = ProofUtils.decodeCommitment(output.commit);
+const prf = CompressedProofs.fromByteString(output.proof);
+console.log(prf.verify(V, 0n, 64n, G, H) ? 'Valid proof' : 'Invalid Proof');
+
+// Create a proof which can be verified by secp256k1-zkp
+const V2 = ProofUtils.getPedersenCommitment(a, x, secp256k1.n, G, H);
+const prf2 = ProofFactory.computeBulletproof(a, x, V2, H, G, 0n, 64n, secp256k1.n, false).compressProof(V2, G, H);
+console.log(ProofUtils.encodeCommitment(V2), prf2.toBytes());
+```
+
+Not supported are proofs for multiple commitments, a minimum value or extra committed data, and recovering the value from a proof (rewind).
 
 ### Deserializing from JSON string
 

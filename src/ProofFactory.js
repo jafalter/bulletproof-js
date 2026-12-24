@@ -31,7 +31,7 @@ class ProofFactory {
      */
     static computeBulletproof(v, bf, V, valueGen, blindGen, lower, upper, order, doAssert=true, randomNum=false) {
 
-        const T = Transcript.forStatement(V, upper, blindGen, valueGen);
+        const T = Transcript.forStatement(V, valueGen);
         const upBound = 2n ** upper;
         const lowBound = lower;
 
@@ -94,7 +94,6 @@ class ProofFactory {
         const vecH = PointVector.getVectorShallueVanDeWoestijne('H', upper);
         // Commit to those values in a pedersen commitment (is needed later)
         const A = Utils.getVectorPedersenCommitment(a_L, a_R, vecG, vecH, alpha, order, blindGen);
-        T.addPoint(A);
         if( doAssert ) assert(a_L.multVectorToScalar(a_R) === 0n, "a_L * a_R has to be 0, as a_L can only contain 0, or 1");
 
         /*
@@ -126,14 +125,15 @@ class ProofFactory {
         }
         // We need to commit to s_L and s_R
         const S = Utils.getVectorPedersenCommitment(s_L, s_R, vecG, vecH, rho, order, blindGen);
-        T.addPoint(S);
+        T.addPoints(A, S);
 
         const y = Utils.getFiatShamirChallengeTranscript(T, order);
         const y_n = BigIntVector.getVectorToPowerN( y, BigInt(a_L.length()), order );
         const y_ninv = BigIntVector.getVectorToPowerModInvN( y, BigInt(a_L.length()), order);
         if( doAssert ) assert(y_n.length() === a_L.length() && y_n.length() === a_R.length(), "All vectors should be same length");
 
-        const z = Utils.getFiatShamirChallengeTranscript(T, order, false);
+        T.addPoints(A, S);
+        const z = Utils.getFiatShamirChallengeTranscript(T, order);
         const zsq = Maths.mod(z ** 2n, order);
 
         const twos_times_zsq = vec2.multWithScalar(zsq);
@@ -200,13 +200,12 @@ class ProofFactory {
         const t1 = Maths.mod(l0.addVector(l1).multVectorToScalar(r0.addVector(r1)) - t0 - t2, order);
 
         const T1 = Utils.getPedersenCommitment(t1, tau1, order, blindGen, valueGen);
-        T.addPoint(T1);
 
         const T2 = Utils.getPedersenCommitment(t2, tau2, order, blindGen, valueGen);
-        T.addPoint(T2);
+        T.addPoints(T1, T2);
 
         // Now we get the challenge point x
-        const x = Utils.getFiatShamirChallengeTranscript(T, order, false);
+        const x = Utils.getFiatShamirChallengeTranscript(T, order);
 
         const xsq = Maths.mod(x ** 2n, order);
         const dot = Maths.mod(t0 + t1 * x + t2 * xsq, order);

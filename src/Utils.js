@@ -60,18 +60,79 @@ class Utils {
      *
      * @param ts {Transcript} Transcript of the proof
      * @param n {BigInt} modulus to which challenge should be returned
-     * @param retPoint {boolean} If true return a point, else the scalar
+     * @return {BigInt}
      */
-    static getFiatShamirChallengeTranscript(ts, n, retPoint=false) {
+    static getFiatShamirChallengeTranscript(ts, n) {
         if( typeof n !== 'bigint' ) {
             throw new Error("Please provide n as a BigInt value");
         }
+        const hash = BigInt('0x' + ts.toString());
+        const num = Maths.mod(hash, n);
+        // Like in secp256k1-zkp, can't happen in practice for the real group order
+        if( hash >= constants.secp256k1.n || num === 0n ) {
+            throw new Error("Invalid challenge");
+        }
+        return num;
+    }
 
-        const hex = Utils.sha256strtohex(ts.toString());
-        const num = Maths.mod(BigInt('0x' + hex), n);
-        const p = ec.g.mul(num);
-        ts.addPoint(p);
-        return retPoint ? p : num;
+    /**
+     * Check if the y coordinate is a square (quadratic residue). secp256k1-zkp
+     * uses this to encode the sign of points, instead of y being odd or even.
+     *
+     * @param p {Point}
+     * @return {boolean}
+     */
+    static hasSquareY(p) {
+        const y = p.getY().toRed(ec.curve.red);
+        return y.redPow(ec.curve.p.subn(1).shrn(1)).cmp(ec.curve.one) === 0;
+    }
+
+    /**
+     * @param p {Point}
+     * @return {string} hex encoded x coordinate
+     */
+    static encodeX(p) {
+        return p.getX().toString(16, 64);
+    }
+
+    /**
+     * Get a point from its x coordinate
+     *
+     * @param x {string} hex encoded x coordinate
+     * @param squareY {boolean} if the y coordinate has to be a square
+     * @return {Point}
+     * @throws {Error} if there is no such point
+     */
+    static decodePoint(x, squareY) {
+        if( !/^[0-9a-f]{64}$/i.test(x) || BigInt('0x' + x) >= constants.secp256k1.p ) {
+            throw new Error("Invalid x coordinate");
+        }
+        const p = ec.keyFromPublic('02' + x, 'hex').pub;
+        return Utils.hasSquareY(p) === squareY ? p : p.neg();
+    }
+
+    /**
+     * Encode a pedersen commitment like secp256k1-zkp (and Grin)
+     *
+     * @param V {Point}
+     * @return {string} 33 bytes hex encoded
+     */
+    static encodeCommitment(V) {
+        return (Utils.hasSquareY(V) ? '08' : '09') + Utils.encodeX(V);
+    }
+
+    /**
+     * Decode a pedersen commitment serialized by secp256k1-zkp (and Grin)
+     *
+     * @param hex {string} 33 bytes hex encoded
+     * @return {Point}
+     */
+    static decodeCommitment(hex) {
+        const prefix = hex.substr(0, 2);
+        if( hex.length !== 66 || (prefix !== '08' && prefix !== '09') ) {
+            throw new Error("Invalid commitment");
+        }
+        return Utils.decodePoint(hex.substr(2), prefix === '08');
     }
 
     /**
@@ -154,14 +215,12 @@ class Utils {
                 offset = offsets[offsetindex];
             }
             const p = points[j];
-            // Check the last bit of y
-            const neg = !(BigInt(p.y.toString()) % 2n === 0n);
-            if( neg ) {
+            if( !Utils.hasSquareY(p) ) {
                 const ix = 7 - Maths.mod(j, 8);
                 offset[ix] = 1;
             }
             counter++;
-            output += this.encodeBigIntScalar(BigInt('0x' + p.x.toString(16)));
+            output += this.encodeX(p);
         }
         // Prepend the offset bytes
         let offsetStr = "";

@@ -122,7 +122,7 @@ class UncompressedBulletproof extends RangeProof {
         }
 
         // First we calculate the challenges y, z, x by using Fiat Shamir
-        const { y, z, x } = ProofUtils.getChallenges(this, V, up, blinGen, valueGen);
+        const { y, z, x } = ProofUtils.getChallenges(this, V, valueGen);
 
         // Verify that <lx, rx> = dot
         const vTx = Maths.mod(this.lx.multVectorToScalar(this.rx, this.order), this.order);
@@ -187,7 +187,7 @@ class UncompressedBulletproof extends RangeProof {
 
         const vecG = PointVector.getVectorShallueVanDeWoestijne('G', len);
         const vecH = PointVector.getVectorShallueVanDeWoestijne('H', len);
-        const { T, y } = ProofUtils.getChallenges(this, V, len, blindGen, valueGen);
+        const { T, y } = ProofUtils.getChallenges(this, V, valueGen);
         const y_ninv = BigIntVector.getVectorToPowerModInvN(y, BigInt(len), n);
         const vecH2 = vecH.multWithBigIntVector(y_ninv);
 
@@ -198,7 +198,7 @@ class UncompressedBulletproof extends RangeProof {
         const P = vecG.multWithBigIntVector(a).toSinglePoint().add(vecH2.multWithBigIntVector(b).toSinglePoint());
         const c = a.multVectorToScalar(b);
         const cBN = Utils.toBN(c);
-        const Q = valueGen.mul(wBN);
+        const Q = blindGen.mul(wBN);
 
         /* Now we need k iterations to half the vectors
            until we arrive at single element vectors
@@ -222,9 +222,9 @@ class UncompressedBulletproof extends RangeProof {
             const G_hi = new PointVector();
             const H_hi = new PointVector();
 
-            const half = a_sum.length() / 2;
+            // Like in secp256k1-zkp we fold neighbouring elements, lo are the even and hi the odd ones
             for (let i = 0; i < a_sum.length(); i++) {
-                if (i < half) {
+                if (i % 2 === 0) {
                     a_lo.addElem(a_sum.get(i));
                     b_lo.addElem(b_sum.get(i));
                     G_lo.addElem(G_sum.get(i));
@@ -248,8 +248,7 @@ class UncompressedBulletproof extends RangeProof {
 
             const Lk = G_hi.multWithBigIntVector(a_lo).toSinglePoint().add(H_lo.multWithBigIntVector(b_hi).toSinglePoint()).add(Q.mul(a_lo_b_hi));
             const Rk = G_lo.multWithBigIntVector(a_hi).toSinglePoint().add(H_hi.multWithBigIntVector(b_lo).toSinglePoint()).add(Q.mul(a_hi_b_lo));
-            T.addPoint(Lk);
-            T.addPoint(Rk);
+            T.addPoints(Lk, Rk);
 
             let uk = Utils.getFiatShamirChallengeTranscript(T, n);
             const ukinv = cryptoutils.modInv(uk, n);

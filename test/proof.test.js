@@ -56,9 +56,8 @@ describe('Tests for the rangeproof', () => {
         const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
 
         const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n);
-        const ser = prf.toJson();
-        const des = UncompressedBulletproof.fromJsonString(ser);
-        des.equals(ser);
+        const des = UncompressedBulletproof.fromJsonString(prf.toJson());
+        assert(des.equals(prf));
     }).timeout(testTimeout);
 
     it('Should fail to create a proof for a negative number', () => {
@@ -163,7 +162,7 @@ describe('Tests for the rangeproof', () => {
         const compr = prf.compressProof(V);
         const ser = compr.toJson();
         const des = CompressedBulletproof.fromJsonString(ser);
-        compr.equals(des);
+        assert(compr.equals(des));
     }).timeout(testTimeout);
 
     it('Should test point serialization', () => {
@@ -173,8 +172,9 @@ describe('Tests for the rangeproof', () => {
         const V2 = Utils.getPedersenCommitment(5452823n, 8912724n, secp256k1.n, H);
         const V3 = Utils.getPedersenCommitment(89231823n, 8912738912n, secp256k1.n, H);
         const V4 = Utils.getPedersenCommitment(89719122n, 112n, secp256k1.n, H);
-        const bytes = Utils.encodePoints([V1,V2,V3,V4]);
-        const offShouldBe = '0' + parseInt("1110", 2).toString(16);
+        const bytes = Utils.encodePoints([V1,V2.neg(),V3,V4.neg()]);
+        // Bits are set for points where y is not a square, which negating a point always changes
+        const offShouldBe = '0a';
         assert(bytes.length === 258);
         assert(bytes.substr(0,2) === offShouldBe);
     });
@@ -191,9 +191,9 @@ describe('Tests for the rangeproof', () => {
         const V7 = Utils.getPedersenCommitment(89231823n, 8912738912n, secp256k1.n, H);
         const V8 = Utils.getPedersenCommitment(89719122n, 112n, secp256k1.n, H);
         const V9 = Utils.getPedersenCommitment(5452823n, 8912724n, secp256k1.n, H);
-        const bytes = Utils.encodePoints([V1,V2,V3,V4,V5,V6,V7,V8,V9]);
+        const bytes = Utils.encodePoints([V1.neg(),V2,V3,V4,V5,V6,V7,V8.neg(),V9.neg()]);
         assert(bytes.length === 64 * 9 + 4);
-        assert(bytes.substr(0,4) === 'ee01');
+        assert(bytes.substr(0,4) === '8101');
     });
 
     it('Should serialize a compressed proof correctly to bytes', () => {
