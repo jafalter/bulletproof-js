@@ -11,19 +11,16 @@ class ProofUtils {
      *
      * @param proof {RangeProof} proof containing A, S, T1 and T2
      * @param V {Point} pedersen commitment for which the range is proven
-     * @param up {BigInt} upper bound of the range (exponent of 2)
-     * @param blindGen {Point} blinding factor generator
      * @param valueGen {Point} value generator
      * @return {{T: Transcript, y: BigInt, z: BigInt, x: BigInt}} T can be used to derive further challenges
      */
-    static getChallenges(proof, V, up, blindGen, valueGen) {
-        const T = Transcript.forStatement(V, up, blindGen, valueGen);
-        T.addPoint(proof.A);
-        T.addPoint(proof.S);
+    static getChallenges(proof, V, valueGen) {
+        const T = Transcript.forStatement(V, valueGen);
+        T.addPoints(proof.A, proof.S);
         const y = Utils.getFiatShamirChallengeTranscript(T, proof.order);
+        T.addPoints(proof.A, proof.S);
         const z = Utils.getFiatShamirChallengeTranscript(T, proof.order);
-        T.addPoint(proof.T1);
-        T.addPoint(proof.T2);
+        T.addPoints(proof.T1, proof.T2);
         const x = Utils.getFiatShamirChallengeTranscript(T, proof.order);
         return { T, y, z, x };
     }
@@ -37,9 +34,9 @@ class ProofUtils {
      * @return {BigInt}
      */
     static getInnerProductChallenge(T, proof) {
-        T.addScalar(proof.dot);
-        T.addScalar(proof.taux);
-        T.addScalar(proof.mu);
+        // secp256k1-zkp hashes the negated values as they are in the serialized proof
+        T.addScalars([Maths.mod(-proof.taux, proof.order), Maths.mod(-proof.mu, proof.order)]);
+        T.addScalars([proof.dot]);
         return Utils.getFiatShamirChallengeTranscript(T, proof.order);
     }
 

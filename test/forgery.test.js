@@ -65,9 +65,9 @@ describe('Forged proofs should be rejected (#14)', () => {
 
     it('Should make every challenge depend on everything sent before', () => {
         const base = { A: mul(G, 2n), S: mul(G, 3n), T1: mul(G, 4n), T2: mul(G, 5n), dot: 1n, taux: 2n, mu: 3n, order: n };
-        const get = (change, V = G, u = up, b = H, v = G) => {
+        const get = (change, V = H, v = G) => {
             const p = Object.assign({}, base, change);
-            const c = ProofUtils.getChallenges(p, V, u, b, v);
+            const c = ProofUtils.getChallenges(p, V, v);
             return [c.y, c.z, c.x, ProofUtils.getInnerProductChallenge(c.T, p)];
         };
         const ref = get({});
@@ -76,9 +76,8 @@ describe('Forged proofs should be rejected (#14)', () => {
         const firstChanged = (c) => c.findIndex((e, i) => e !== ref[i]);
         const allChangedFrom = (c, i) => firstChanged(c) === i && c.slice(i).every((e, j) => e !== ref[i + j]);
         assert(allChangedFrom(get({}, other), 0), 'V');
-        assert(allChangedFrom(get({}, G, 32n), 0), 'range');
-        assert(allChangedFrom(get({}, G, up, other), 0), 'blinding generator');
-        assert(allChangedFrom(get({}, G, up, H, other), 0), 'value generator');
+        assert(allChangedFrom(get({}, H, other), 0), 'value generator');
+        assert(allChangedFrom(get({S: base.S.neg()}), 0), 'sign of S');
         assert(allChangedFrom(get({A: other}), 0), 'A');
         assert(allChangedFrom(get({S: other}), 0), 'S');
         assert(allChangedFrom(get({T1: other}), 2), 'T1');
@@ -91,7 +90,7 @@ describe('Forged proofs should be rejected (#14)', () => {
     it('Should reject a proof whose S and T1 were chosen after the challenges', () => {
         const V = commit(tooBig, 777n);
         // S and T1 are still placeholders when the attacker computes the challenges
-        const guess = ProofUtils.getChallenges({ A: mul(G, 11n), S: G, T1: G, T2: mul(G, 13n), order: n }, V, up, H, G);
+        const guess = ProofUtils.getChallenges({ A: mul(G, 11n), S: G, T1: G, T2: mul(G, 13n), order: n }, V, G);
         const forged = solveForChallenges(V, guess, n, 99n, 55n);
 
         // The forgery itself is sound: it verifies if the challenges are predictable
@@ -109,7 +108,7 @@ describe('Forged proofs should be rejected (#14)', () => {
         const alpha = 21n, rho = 22n, t1 = 31n, t2 = 32n, taux = 41n;
         const base = { A: mul(H, alpha), S: mul(H, rho), T1: mul(G, t1), T2: mul(G, t2), order: n };
         const decoy = mul(G, 2n);
-        const guess = ProofUtils.getChallenges(base, decoy, up, H, G);
+        const guess = ProofUtils.getChallenges(base, decoy, G);
         const {y, z, x} = guess;
         const zsq = Maths.mod(z ** 2n, n);
         const y_n = BigIntVector.getVectorToPowerN(y, up, n);
@@ -144,7 +143,7 @@ describe('Forged proofs should be rejected (#14)', () => {
             const prf = solveForChallenges(V, want, order, i % 3n, i);
             let c;
             // A challenge of 0 can't be encoded as point, the attacker just tries again
-            try { c = ProofUtils.getChallenges(prf, V, up, H, G); } catch (e) { continue; }
+            try { c = ProofUtils.getChallenges(prf, V, G); } catch (e) { continue; }
             if( c.y === want.y && c.z === want.z && c.x === want.x ) { forged = prf; }
         }
         assert(forged !== null, 'no matching challenges found');
