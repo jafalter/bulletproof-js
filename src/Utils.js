@@ -67,39 +67,11 @@ class Utils {
             throw new Error("Please provide n as a BigInt value");
         }
 
-        const fake = this.debugFakeChallenges();
-        const hex = fake ? fake : Utils.sha256strtohex(ts.toString());
+        const hex = Utils.sha256strtohex(ts.toString());
         const num = Maths.mod(BigInt('0x' + hex), n);
         const p = ec.g.mul(num);
         ts.addPoint(p);
         return retPoint ? p : num;
-    }
-
-    /**
-     * A way to fake the challenges calculated during the proof
-     * Only use this for debugging purposes
-     *
-     * To active set
-     * DEBUG_CHALLENGES = "true"
-     * FAKE_CHALLENGES = json array
-     *
-     * @return {boolean|array}
-     */
-    static debugFakeChallenges() {
-        if( !process.env.DEBUG_CHALLENGES ) {
-            return false;
-        }
-        else {
-            if( !this.fakechallenges ) {
-                this.fakechallenges = JSON.parse(process.env.FAKE_CHALLENGES);
-                this.challenge_index = 0;
-            }
-            const xhex = this.fakechallenges[this.challenge_index];
-            const x = BigInt(xhex);
-            console.log("Read fake challenge " + xhex + " with index " + this.challenge_index);
-            this.challenge_index++;
-            return x;
-        }
     }
 
     /**
@@ -148,9 +120,6 @@ class Utils {
     static getPedersenCommitment(v, x, n=false, blindingGen=constants.gens.H, valueGen=constants.gens.G) {
         const x_BN = Utils.toBN(n ? Maths.mod(x, n) : x);
         const v_BN = Utils.toBN(n ? Maths.mod(v, n) : x);
-
-        console.log("vH " + valueGen.mul(v_BN).encode('hex'));
-        console.log("xG " + blindingGen.mul(x_BN).encode('hex'));
 
         return valueGen.mul(v_BN).add(blindingGen.mul(x_BN))
     }

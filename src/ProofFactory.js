@@ -31,7 +31,7 @@ class ProofFactory {
      */
     static computeBulletproof(v, bf, V, valueGen, blindGen, lower, upper, order, doAssert=true, randomNum=false) {
 
-        const T = new Transcript();
+        const T = Transcript.forStatement(V, upper, blindGen, valueGen);
         const upBound = 2n ** upper;
         const lowBound = lower;
 

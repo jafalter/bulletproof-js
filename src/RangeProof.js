@@ -3,12 +3,13 @@ class RangeProof {
     /**
      * verify the Range Proof
      *
+     * @param V {Point} pedersen commitment for which the range is proven
      * @param low {BigInt} the lower bound for which we verify the proof as an exponent of 2
      * @param up {BigInt} the upper bound for which we verify the proof as an exponent of 2
      * @return {boolean} true if it could be verified
      *                   false otherwise
      */
-    verify(low, up) {
+    verify(V, low, up) {
         return false;
     }
 

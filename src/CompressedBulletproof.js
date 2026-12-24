@@ -5,7 +5,6 @@ var EC = require('elliptic').ec;
 const constants = require('./Constants');
 const RangeProof = require('./RangeProof');
 const PointVector = require('./PointVector');
-const Transcript = require('./Transcript');
 const Utils = require('./Utils');
 const Maths = require('./Maths');
 const BigIntVector = require('./BigIntVector');
@@ -179,17 +178,6 @@ class CompressedBulletproof extends RangeProof {
         this.b.addElem(b1);
         this.ind = ind;
         this.order = order;
-
-        this.T = new Transcript();
-        this.T.addPoint(this.A);
-        this.T.addPoint(this.S);
-
-        // Calculate the challenges y, z, x by using Fiat Shimar
-        this.y = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
-        this.z = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
-        this.T.addPoint(T1);
-        this.T.addPoint(T2);
-        this.x = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
     }
 
     verify(V, low, up, blindGen=constants.gens.H, valueGen=constants.gens.G) {
@@ -197,16 +185,24 @@ class CompressedBulletproof extends RangeProof {
             throw new Error("Currenlty only range proofs from 0 to n are allowed");
         }
 
-        const T1 = this.T.clone();
+        // Every round of the inner product proof halves the vectors
+        let len = BigInt(up);
+        for( let i = 0; i < this.ind.length; i++ ) {
+            if( len % 2n !== 0n ) { return false; }
+            len /= 2n;
+        }
+        if( this.ind.length === 0 || len !== BigInt(constants.essentials.END_VECTOR_LENGTH) ) { return false; }
+
+        const points = [V, this.A, this.S, this.T1, this.T2];
+        for( let t of this.ind ) { points.push(t.L, t.R); }
+        if( !ProofUtils.isWellFormed(this, points) ) { return false; }
+
+        const { T, y, z, x } = ProofUtils.getChallenges(this, V, up, blindGen, valueGen);
 
         // Indeterminate variable w
-        const w = Utils.getFiatShamirChallengeTranscript(T1, this.order);
+        const w = ProofUtils.getInnerProductChallenge(T, this);
         const wBN = Utils.toBN(w);
         const Q = valueGen.mul(wBN);
-
-        const y = this.y;
-        const z = this.z;
-        const x = this.x;
 
         // Now we verify that t() is the right polynomial
         const zsq = Maths.mod(z ** 2n, this.order);
@@ -247,9 +243,9 @@ class CompressedBulletproof extends RangeProof {
 
         // Get challenges u_k via Fiat Shamir
         for( let i = 0; i < this.ind.length; i++ ) {
-            T1.addPoint(this.ind[i].L);
-            T1.addPoint(this.ind[i].R);
-            this.ind[i].u = Utils.getFiatShamirChallengeTranscript(T1, this.order);
+            T.addPoint(this.ind[i].L);
+            T.addPoint(this.ind[i].R);
+            this.ind[i].u = Utils.getFiatShamirChallengeTranscript(T, this.order);
         }
 
         const leftSide = P.add(Q.mul(cBN));

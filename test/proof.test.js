@@ -110,7 +110,7 @@ describe('Tests for the rangeproof', () => {
         const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
 
         const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n);
-        const compr = prf.compressProof();
+        const compr = prf.compressProof(V);
         assert(compr.verify(V, 0n, 64n));
     }).timeout(testTimeout);
 
@@ -125,7 +125,7 @@ describe('Tests for the rangeproof', () => {
         const V = Utils.getPedersenCommitment(val, x, secp256k1.n, G, H);
 
         const prf = Factory.computeBulletproof(val, x, V, H, G, low, upper, secp256k1.n);
-        const compr = prf.compressProof(G, H, true);
+        const compr = prf.compressProof(V, G, H, true);
         assert(compr.verify(V, 0n, 64n, G, H));
     }).timeout(testTimeout);
 
@@ -159,7 +159,8 @@ describe('Tests for the rangeproof', () => {
 
     it('Should serialize and deserialize a compressed proof correctly', () => {
         const prf = UncompressedBulletproof.fromJsonString(serUncProof);
-        const compr = prf.compressProof();
+        const V = ec.keyFromPublic(JSON.parse(serUncProof).V, 'hex').pub;
+        const compr = prf.compressProof(V);
         const ser = compr.toJson();
         const des = CompressedBulletproof.fromJsonString(ser);
         compr.equals(des);
@@ -206,7 +207,7 @@ describe('Tests for the rangeproof', () => {
         const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
 
         const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n);
-        const compr = prf.compressProof();
+        const compr = prf.compressProof(V);
         const byteString = compr.toBytes();
         assert(byteString.length === 1350);
     }).timeout(testTimeout);
@@ -222,7 +223,7 @@ describe('Tests for the rangeproof', () => {
         const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
 
         const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n);
-        const compr = prf.compressProof();
+        const compr = prf.compressProof(V);
         const bytes = compr.toBytes();
         const deser = CompressedBulletproof.fromByteString(bytes, 5);
         assert(compr.equals(deser));

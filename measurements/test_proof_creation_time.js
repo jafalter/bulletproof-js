@@ -19,6 +19,6 @@ const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
 
 const t0 = performance.now();
 const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n, false);
-const compr = prf.compressProof(false);
+const compr = prf.compressProof(V);
 const t1 = performance.now();
 console.log("Creation of compressed proof took " + (t1 - t0) + " milliseconds");

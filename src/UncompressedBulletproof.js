@@ -8,7 +8,6 @@ const PointVector = require('./PointVector');
 const Utils = require('./Utils');
 const BigIntVector = require('./BigIntVector');
 const Maths = require('./Maths');
-const Transcript = require('./Transcript');
 const CompressedBulletproof = require('./CompressedBulletproof');
 const ProofUtils = require('./ProofUtils');
 
@@ -68,16 +67,6 @@ class UncompressedBulletproof extends RangeProof {
         this.lx = lx;
         this.rx = rx;
         this.order = order;
-        this.T = new Transcript();
-        this.T.addPoint(this.A);
-        this.T.addPoint(this.S);
-
-        // Calculate the challenges y, z, x by using Fiat Shimar
-        this.y = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
-        this.z = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
-        this.T.addPoint(T1);
-        this.T.addPoint(T2);
-        this.x = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
     }
 
     /**
@@ -127,10 +116,13 @@ class UncompressedBulletproof extends RangeProof {
             throw new Error("Currently only range proofs from 0 to n are allowed");
         }
 
+        if (!ProofUtils.isWellFormed(this, [V, this.A, this.S, this.T1, this.T2]) ||
+            BigInt(this.lx.length()) !== BigInt(up) || BigInt(this.rx.length()) !== BigInt(up)) {
+            return false;
+        }
+
         // First we calculate the challenges y, z, x by using Fiat Shamir
-        const y = this.y;
-        const z = this.z;
-        const x = this.x;
+        const { y, z, x } = ProofUtils.getChallenges(this, V, up, blinGen, valueGen);
 
         // Verify that <lx, rx> = dot
         const vTx = Maths.mod(this.lx.multVectorToScalar(this.rx, this.order), this.order);
@@ -177,12 +169,16 @@ class UncompressedBulletproof extends RangeProof {
      * Use the inner product compression to
      * compress size of the vectors to log order
      *
+     * @param V {Point} pedersen commitment for which the range is proven
      * @param blindGen {Point} blinding factor generator (default is H)
      * @param valueGen {Point} value generator (default is G)
      * @param doAssert {boolean} if we should do assertions which will hurt performance
      * @return {CompressedBulletproof}
      */
-    compressProof(blindGen=constants.gens.H, valueGen=constants.gens.G, doAssert = false) {
+    compressProof(V, blindGen=constants.gens.H, valueGen=constants.gens.G, doAssert = false) {
+        if (!V || typeof V.encode !== 'function') {
+            throw new Error("Please provide the pedersen commitment V as first parameter");
+        }
         const n = this.order;
 
         const a = this.lx.clone();
@@ -191,11 +187,12 @@ class UncompressedBulletproof extends RangeProof {
 
         const vecG = PointVector.getVectorShallueVanDeWoestijne('G', len);
         const vecH = PointVector.getVectorShallueVanDeWoestijne('H', len);
-        const y_ninv = BigIntVector.getVectorToPowerModInvN(this.y, BigInt(len), n);
+        const { T, y } = ProofUtils.getChallenges(this, V, len, blindGen, valueGen);
+        const y_ninv = BigIntVector.getVectorToPowerModInvN(y, BigInt(len), n);
         const vecH2 = vecH.multWithBigIntVector(y_ninv);
 
         // Indeterminate variable w
-        const w = Utils.getFiatShamirChallengeTranscript(this.T, n);
+        const w = ProofUtils.getInnerProductChallenge(T, this);
         const wBN = Utils.toBN(w);
 
         const P = vecG.multWithBigIntVector(a).toSinglePoint().add(vecH2.multWithBigIntVector(b).toSinglePoint());
@@ -214,10 +211,7 @@ class UncompressedBulletproof extends RangeProof {
         const intermediateTerms = [];
         let first = true;
 
-        let round = 0;
         while (a_sum.length() > constants.essentials.END_VECTOR_LENGTH) {
-            round++;
-            console.log("In round " + round);
             const a_lo = new BigIntVector(n);
             const b_lo = new BigIntVector(n);
             const G_lo = new PointVector();
@@ -254,10 +248,10 @@ class UncompressedBulletproof extends RangeProof {
 
             const Lk = G_hi.multWithBigIntVector(a_lo).toSinglePoint().add(H_lo.multWithBigIntVector(b_hi).toSinglePoint()).add(Q.mul(a_lo_b_hi));
             const Rk = G_lo.multWithBigIntVector(a_hi).toSinglePoint().add(H_hi.multWithBigIntVector(b_lo).toSinglePoint()).add(Q.mul(a_hi_b_lo));
-            this.T.addPoint(Lk);
-            this.T.addPoint(Rk);
+            T.addPoint(Lk);
+            T.addPoint(Rk);
 
-            let uk = Utils.getFiatShamirChallengeTranscript(this.T, n);
+            let uk = Utils.getFiatShamirChallengeTranscript(T, n);
             const ukinv = cryptoutils.modInv(uk, n);
             let ukBN = Utils.toBN(uk);
             const ukinvBN = Utils.toBN(ukinv);
