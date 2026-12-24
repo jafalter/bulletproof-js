@@ -8,7 +8,6 @@ const PointVector = require('./PointVector');
 const Utils = require('./Utils');
 const BigIntVector = require('./BigIntVector');
 const Maths = require('./Maths');
-const Transcript = require('./Transcript');
 const CompressedBulletproof = require('./CompressedBulletproof');
 const ProofUtils = require('./ProofUtils');
 
@@ -30,60 +29,44 @@ class UncompressedBulletproof extends RangeProof {
     static fromJsonString(str) {
         const obj = JSON.parse(str);
         return new UncompressedBulletproof(
-            ec.keyFromPublic(obj.V, 'hex').pub,
             ec.keyFromPublic(obj.A, 'hex').pub,
             ec.keyFromPublic(obj.S, 'hex').pub,
             ec.keyFromPublic(obj.T1, 'hex').pub,
             ec.keyFromPublic(obj.T2, 'hex').pub,
-            BigInt(obj.tx),
-            BigInt(obj.txbf),
-            BigInt(obj.e),
+            BigInt(obj.dot),
+            BigInt(obj.taux),
+            BigInt(obj.mu),
             BigIntVector.getFromObject(obj.lx),
             BigIntVector.getFromObject(obj.rx),
-            ec.keyFromPublic(obj.G, 'hex').pub,
             BigInt(obj.order),
         )
     }
 
     /**
      *
-     * @param V {Point} Pedersen commitment for which the range is proven
      * @param A {Point} Vector pedersen commitment committing to a_L and a_R the amount split into a vector which is the amount in binary and a vector containing exponents of 2
      * @param S {Point} Vector pedersen commitment committing to s_L and s_R the blinding vectors
-     * @param T1 {Point} Pedersen commitment to tx
-     * @param T2 {Point} Pedersen commitment to tx²
-     * @param tx {BigInt} Polynomial t() evaluated with challenge x
-     * @param txbf {BigInt} Opening blinding factor for t() to verify the correctness of t(x)
-     * @param e {BigInt} Opening e of the combined blinding factors using in A and S to verify correctness of l(x) and r(x)
+     * @param T1 {Point} Pedersen commitment to dot
+     * @param T2 {Point} Pedersen commitment to dot²
+     * @param dot {BigInt} Polynomial t() evaluated with challenge x
+     * @param taux {BigInt} Opening blinding factor for t() to verify the correctness of t(x)
+     * @param mu {BigInt} Opening mu of the combined blinding factors using in A and S to verify correctness of l(x) and r(x)
      * @param lx {BigIntVector} left side of the blinded vector product
      * @param rx {BigIntVector} right side of the blinded vector prduct
-     * @param G {Point} Base generator
      * @param order {BigInt} curve order
      */
-    constructor(V, A, S, T1, T2, tx, txbf, e, lx, rx, G, order) {
+    constructor(A, S, T1, T2, dot, taux, mu, lx, rx, order) {
         super();
-        this.V = V;
         this.A = A;
         this.S = S;
         this.T1 = T1;
         this.T2 = T2;
-        this.tx = tx;
-        this.txbf = txbf;
-        this.e = e;
+        this.dot = dot;
+        this.taux = taux;
+        this.mu = mu;
         this.lx = lx;
         this.rx = rx;
-        this.G = G;
         this.order = order;
-        this.T = new Transcript();
-        this.T.addPoint(this.A);
-        this.T.addPoint(this.S);
-
-        // Calculate the challenges y, z, x by using Fiat Shimar
-        this.y = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
-        this.z = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
-        this.T.addPoint(T1);
-        this.T.addPoint(T2);
-        this.x = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
     }
 
     /**
@@ -95,17 +78,15 @@ class UncompressedBulletproof extends RangeProof {
         if (!(e instanceof UncompressedBulletproof)) {
             return false;
         }
-        return this.V.eq(e.V) &&
-            this.A.eq(e.A) &&
+        return this.A.eq(e.A) &&
             this.S.eq(e.S) &&
             this.T1.eq(e.T1) &&
             this.T2.eq(e.T2) &&
-            this.tx === e.tx &&
-            this.txbf === e.txbf &&
-            this.e === e.e &&
+            this.dot === e.dot &&
+            this.taux === e.taux &&
+            this.mu === e.mu &&
             this.lx.equals(e.lx) &&
             this.rx.equals(e.rx) &&
-            this.G.eq(e.G) &&
             this.order === e.order;
     }
 
@@ -116,38 +97,36 @@ class UncompressedBulletproof extends RangeProof {
      */
     toJson(pp=false) {
         const obj = {
-            V: this.V.encode('hex'),
             A: this.A.encode('hex'),
             S: this.S.encode('hex'),
             T1: this.T1.encode('hex'),
             T2: this.T2.encode('hex'),
-            tx: '0x' + this.tx.toString(16),
-            txbf: '0x' + this.txbf.toString(16),
-            e: '0x' + this.e.toString(16),
+            dot: '0x' + this.dot.toString(16),
+            taux: '0x' + this.taux.toString(16),
+            mu: '0x' + this.mu.toString(16),
             lx: this.lx.toObject(),
             rx: this.rx.toObject(),
-            G: this.G.encode('hex'),
             order: '0x' + this.order.toString(16)
         };
         return pp ? JSON.stringify(obj, null, 2) : JSON.stringify(obj);
     }
 
-    verify(low, up) {
+    verify(V, low, up, blinGen=constants.gens.H, valueGen=constants.gens.G) {
         if (low !== 0n) {
             throw new Error("Currently only range proofs from 0 to n are allowed");
         }
-        // Generator H
-        const G = this.G;
-        const H = constants.gens.H;
+
+        if (!ProofUtils.isWellFormed(this, [V, this.A, this.S, this.T1, this.T2]) ||
+            BigInt(this.lx.length()) !== BigInt(up) || BigInt(this.rx.length()) !== BigInt(up)) {
+            return false;
+        }
 
         // First we calculate the challenges y, z, x by using Fiat Shamir
-        const y = this.y;
-        const z = this.z;
-        const x = this.x;
+        const { y, z, x } = ProofUtils.getChallenges(this, V, up, blinGen, valueGen);
 
-        // Verify that <lx, rx> = tx
+        // Verify that <lx, rx> = dot
         const vTx = Maths.mod(this.lx.multVectorToScalar(this.rx, this.order), this.order);
-        if (vTx !== this.tx) {
+        if (vTx !== this.dot) {
             return false;
         }
 
@@ -156,19 +135,19 @@ class UncompressedBulletproof extends RangeProof {
         const y_n = BigIntVector.getVectorToPowerN(y, up, this.order);
         const xsq = Maths.mod(x ** 2n, this.order);
 
-        const leftEq = Utils.getPedersenCommitment(this.tx, this.txbf, this.order, H);
-        const rightEq = this.V.mul(Utils.toBN(zsq)).add(this.G.mul(Utils.toBN(ProofUtils.delta(y_n, z, this.order)))).add(this.T1.mul(Utils.toBN(x))).add(this.T2.mul(Utils.toBN(xsq)));
+        const leftEq = Utils.getPedersenCommitment(this.dot, this.taux, this.order, blinGen, valueGen);
+        const rightEq = V.mul(Utils.toBN(zsq)).add(valueGen.mul(Utils.toBN(ProofUtils.delta(y_n, z, this.order)))).add(this.T1.mul(Utils.toBN(x))).add(this.T2.mul(Utils.toBN(xsq)));
         if (leftEq.eq(rightEq) === false) {
             return false;
         }
 
         // Now prove validity of lx and rx
         const y_ninv = BigIntVector.getVectorToPowerModInvN(y, up, this.order);
-        const vecH = PointVector.getVectorOfPoint(H, up);
-        const vecG = PointVector.getVectorOfPoint(G, up);
+        const vecH = PointVector.getVectorShallueVanDeWoestijne('H', up);
+        const vecG = PointVector.getVectorShallueVanDeWoestijne('G', up);
         const vecH2 = vecH.multWithBigIntVector(y_ninv);
 
-        const E = H.mul(Utils.toBN(this.e));
+        const E = blinGen.mul(Utils.toBN(this.mu));
         const Einv = E.neg();
         const Bx = Utils.toBN(x);
         const vec_z = BigIntVector.getVectorWithOnlyScalar(z, up, this.order);
@@ -190,33 +169,36 @@ class UncompressedBulletproof extends RangeProof {
      * Use the inner product compression to
      * compress size of the vectors to log order
      *
+     * @param V {Point} pedersen commitment for which the range is proven
+     * @param blindGen {Point} blinding factor generator (default is H)
+     * @param valueGen {Point} value generator (default is G)
      * @param doAssert {boolean} if we should do assertions which will hurt performance
      * @return {CompressedBulletproof}
      */
-    compressProof(doAssert = false) {
-        const G = this.G;
+    compressProof(V, blindGen=constants.gens.H, valueGen=constants.gens.G, doAssert = false) {
+        if (!V || typeof V.encode !== 'function') {
+            throw new Error("Please provide the pedersen commitment V as first parameter");
+        }
         const n = this.order;
-        const H = constants.gens.H;
 
         const a = this.lx.clone();
         const b = this.rx.clone();
         const len = a.length();
 
-        const vecG = PointVector.getVectorOfPoint(G, len);
-        const vecH = PointVector.getVectorOfPoint(H, len);
-        const y_ninv = BigIntVector.getVectorToPowerModInvN(this.y, BigInt(len), n);
+        const vecG = PointVector.getVectorShallueVanDeWoestijne('G', len);
+        const vecH = PointVector.getVectorShallueVanDeWoestijne('H', len);
+        const { T, y } = ProofUtils.getChallenges(this, V, len, blindGen, valueGen);
+        const y_ninv = BigIntVector.getVectorToPowerModInvN(y, BigInt(len), n);
         const vecH2 = vecH.multWithBigIntVector(y_ninv);
 
-        // Orthogonal generator B
-        const B = constants.gens.B;
         // Indeterminate variable w
-        const w = Utils.getFiatShamirChallengeTranscript(this.T, n);
+        const w = ProofUtils.getInnerProductChallenge(T, this);
         const wBN = Utils.toBN(w);
 
         const P = vecG.multWithBigIntVector(a).toSinglePoint().add(vecH2.multWithBigIntVector(b).toSinglePoint());
         const c = a.multVectorToScalar(b);
         const cBN = Utils.toBN(c);
-        const Q = B.mul(wBN);
+        const Q = valueGen.mul(wBN);
 
         /* Now we need k iterations to half the vectors
            until we arrive at single element vectors
@@ -229,7 +211,7 @@ class UncompressedBulletproof extends RangeProof {
         const intermediateTerms = [];
         let first = true;
 
-        while (a_sum.length() > 1) {
+        while (a_sum.length() > constants.essentials.END_VECTOR_LENGTH) {
             const a_lo = new BigIntVector(n);
             const b_lo = new BigIntVector(n);
             const G_lo = new PointVector();
@@ -266,17 +248,17 @@ class UncompressedBulletproof extends RangeProof {
 
             const Lk = G_hi.multWithBigIntVector(a_lo).toSinglePoint().add(H_lo.multWithBigIntVector(b_hi).toSinglePoint()).add(Q.mul(a_lo_b_hi));
             const Rk = G_lo.multWithBigIntVector(a_hi).toSinglePoint().add(H_hi.multWithBigIntVector(b_lo).toSinglePoint()).add(Q.mul(a_hi_b_lo));
-            this.T.addPoint(Lk);
-            this.T.addPoint(Rk);
+            T.addPoint(Lk);
+            T.addPoint(Rk);
 
-            let uk = Utils.getFiatShamirChallengeTranscript(this.T, n);
+            let uk = Utils.getFiatShamirChallengeTranscript(T, n);
             const ukinv = cryptoutils.modInv(uk, n);
             let ukBN = Utils.toBN(uk);
             const ukinvBN = Utils.toBN(ukinv);
 
             if (doAssert) {
                 assert(Maths.mod(uk * ukinv, n) === 1n);
-                assert(G.mul(Utils.toBN(uk * ukinv)).eq(G));
+                assert(valueGen.mul(Utils.toBN(uk * ukinv)).eq(valueGen));
             }
 
             intermediateTerms.push({
@@ -311,7 +293,7 @@ class UncompressedBulletproof extends RangeProof {
                 const uj2invBN = Utils.toBN(uj2inv);
 
                 assert(Maths.mod(uj2 * uj2inv, n) === 1n);
-                assert(G.mul(Utils.toBN(uj2 * uj2inv)).eq(G));
+                assert(valueGen.mul(Utils.toBN(uj2 * uj2inv)).eq(valueGen));
 
                 const Lkuj2 = Lj.mul(uj2_BN);
                 const Rkuj2inv = Rj.mul(uj2invBN);
@@ -320,13 +302,7 @@ class UncompressedBulletproof extends RangeProof {
             }
             first = false;
         }
-        const G0 = G_sum.get(0);
-        const H0 = H_sum.get(0);
-        const a0 = a_sum.get(0);
-        const b0 = b_sum.get(0);
-        const a0BN = Utils.toBN(a0);
-        const b0BN = Utils.toBN(b0);
-        const c0 = Maths.mod(a0 * b0, n);
+        const c0 = Maths.mod(a_sum.multVector(b_sum).toScalar(), n);
         const c0BN = Utils.toBN(c0);
         if (doAssert) {
             const P_star = P.add(Q.mul(cBN));
@@ -352,7 +328,7 @@ class UncompressedBulletproof extends RangeProof {
             }
             const detinv = det.neg();
 
-            const P0 = G0.mul(a0BN).add(H0.mul(b0BN)).add(Q.mul(c0BN));
+            const P0 = G_sum.multWithBigIntVector(a_sum).toSinglePoint().add(H_sum.multWithBigIntVector(b_sum).toSinglePoint()).add(Q.mul(c0BN));
             assert(P_star.eq(P0.add(detinv)), 'What the verifier will check');
         }
         // Remove the u's from the intermediate Terms. Verifier will calculate themself
@@ -361,18 +337,18 @@ class UncompressedBulletproof extends RangeProof {
         }
 
         return new CompressedBulletproof(
-            this.V,
             this.A,
             this.S,
             this.T1,
             this.T2,
-            this.tx,
-            this.txbf,
-            this.e,
-            a0,
-            b0,
+            this.dot,
+            this.taux,
+            this.mu,
+            a_sum.get(0),
+            b_sum.get(0),
+            a_sum.get(1),
+            b_sum.get(1),
             intermediateTerms,
-            G,
             n
         );
     }

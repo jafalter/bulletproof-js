@@ -5,126 +5,222 @@ var EC = require('elliptic').ec;
 const constants = require('./Constants');
 const RangeProof = require('./RangeProof');
 const PointVector = require('./PointVector');
-const Transcript = require('./Transcript');
 const Utils = require('./Utils');
 const Maths = require('./Maths');
 const BigIntVector = require('./BigIntVector');
 const ProofUtils = require('./ProofUtils');
 
 const ec = new EC('secp256k1');
+const secp256k1 = constants.secp256k1;
 
 class CompressedBulletproof extends RangeProof {
+
+    /**
+     * Get CompressedBulletproof from serialzed
+     * json string
+     *
+     * @param str {string}
+     * @return {CompressedBulletproof}
+     */
+    static fromJsonString(str) {
+        const obj = JSON.parse(str);
+
+        const intTerms = [];
+        for( let intT of obj.ind ) {
+            intTerms.push({
+                L : ec.keyFromPublic(intT.L, 'hex').pub,
+                R : ec.keyFromPublic(intT.R, 'hex').pub,
+            });
+        }
+
+        return new CompressedBulletproof(
+            ec.keyFromPublic(obj.A, 'hex').pub,
+            ec.keyFromPublic(obj.S, 'hex').pub,
+            ec.keyFromPublic(obj.T1, 'hex').pub,
+            ec.keyFromPublic(obj.T2, 'hex').pub,
+            BigInt(obj.dot),
+            BigInt(obj.taux),
+            BigInt(obj.mu),
+            BigInt(obj.a0),
+            BigInt(obj.b0),
+            BigInt(obj.a1),
+            BigInt(obj.b1),
+            intTerms,
+            BigInt(obj.order)
+        );
+    }
 
     /**
      * Create an instance of CompressedBulletproof from a hex
      * encoded string (compatible with secp256k1-zkp)
      *
      * @param str {string}
-     * secp256k1-zkp Proof format: t, tau_x, mu, a, b, A, S, T_1, T_2, {L_i}, {R_i}
-     *               5 scalar + [4 + 2log(n)] ge
-     *
+     * @param nmbrRounds {int} the number of inner product rounds
+     * @param order {BigInt}
      * @return {CompressedBulletproof}
      */
-    static fromHexString(str) {
+    static fromByteString(str, nmbrRounds, order=secp256k1.n) {
+        // First we parse two 32 byte scalars
         const tauhex = str.substr(0,64);
-        const tau = BigInt('0x' + tauhex);
+        const tauneg = BigInt('0x' + tauhex);
+        const tau = cryptoutils.modInv(tauneg, order);
         const muhex = str.substr(64, 64);
-        const mu = BigInt('0x' + muhex);
+        const muneg = BigInt('0x' + muhex);
+        const mu = cryptoutils.modInv(muneg, order);
 
-        const offset = 1;
-        const Ahex = str.substr(128 + offset, 64);
-        const Ax = BigInt('0x' + Ahex);
-        const Shex = str.substr(128 + offset + 64, 64);
-        const Sx = BigInt('0x' + Shex);
-        const T1hex = str.substr(128 + offset + 64 * 2, 64);
-        const T1x = BigInt('0x' + T1hex);
-        const T2hex = str.substr(128 + offset + 64 * 3, 64);
-        const T2x = BigInt('0x' + T2hex);
+        // Now we parse the points A, S, T1 and T2 with one byte offset
+        const offset = str.substr(128, 2);
+        let binoffset = parseInt(offset, 16).toString(2);
+        binoffset = binoffset.padStart(8, '0');
 
-        return new CompressedBulletproof();
+        const Ahex = str.substr(128 + 2, 64);
+        const Aflag = binoffset.charAt(7) === '1' ? '03' : '02';
+        const Acompr = Aflag + Ahex;
+        const A = ec.keyFromPublic(Acompr, 'hex').pub;
+
+        const Shex = str.substr(128 + 2 + 64, 64);
+        const Sflag = binoffset.charAt(6) === '1' ? '03' : '02';
+        const Scompr = Sflag + Shex;
+        const S = ec.keyFromPublic(Scompr, 'hex').pub;
+
+        const T1hex = str.substr(128 + 2 + 64 * 2, 64);
+        const T1flag = binoffset.charAt(5) === '1' ? '03' : '02';
+        const T1compr = T1flag + T1hex;
+        const T1 = ec.keyFromPublic(T1compr, 'hex').pub;
+
+        const T2hex = str.substr(128 + 2 + 64 * 3, 64);
+        const T2flag = binoffset.charAt(4) === '1' ? '03' : '02';
+        const T2compr = T2flag + T2hex;
+        const T2 = ec.keyFromPublic(T2compr, 'hex').pub;
+
+        // Now parse the dot product
+        const dothex = str.substr(128 + 2 + 64*4, 64);
+        const dot = BigInt('0x' + dothex);
+
+        // Now parse the end vectors
+        const a0hex = str.substr(128 + 2 + 64*4 + 64, 64);
+        const b0hex = str.substr(128 + 2 + 64*4 + 64 + 64, 64);
+        const a1hex = str.substr(128 + 2 + 64*4 + 64 + 64*2, 64);
+        const b1hex = str.substr(128 + 2 + 64*4 + 64 + 64*3, 64);
+        const a0 = BigInt('0x' + a0hex);
+        const b0 = BigInt('0x' + b0hex);
+        const a1 = BigInt('0x' + a1hex);
+        const b1 = BigInt('0x' + b1hex);
+
+        // Now we parse the commitments of the inner product proof
+        const offsetbytes = Math.ceil((nmbrRounds * 2) / 8);
+        const offsets = [];
+        let startIndex = 128 + 2 + 64*4 + 64 + 64*4;
+        for( let i = 0; i < offsetbytes * 2; i = i +2 ) {
+            const offsethex = str.substr(startIndex + i, 2);
+            const offsetbin = parseInt(offsethex, 16).toString(2);
+            offsets.push(offsetbin.padStart(8, '0'));
+        }
+        let oindex = 0;
+        let counter = 0;
+        const terms = [];
+        startIndex += offsetbytes * 2;
+        for( let j = 0; j < nmbrRounds; j++ ) {
+            if( counter >= 8 ) {
+                oindex++;
+                counter = 0;
+            }
+            const Lihex = str.substr(startIndex, 64);
+            const Liflag = offsets[oindex].charAt(7 - counter) === '1' ? '03' : '02';
+            const Licompr = Liflag + Lihex;
+            const Li = ec.keyFromPublic(Licompr, 'hex').pub;
+            counter++;
+            const Rihex = str.substr(startIndex + 64, 64);
+            const Riflag = offsets[oindex].charAt(7 - counter) === '1' ? '03' : '02';
+            const Ricompr = Riflag + Rihex;
+            const Ri = ec.keyFromPublic(Ricompr, 'hex').pub;
+            startIndex += 64 * 2;
+            counter++;
+            terms.push( {
+                L : Li,
+                R : Ri
+            })
+        }
+
+        return new CompressedBulletproof(A, S, T1, T2, dot, tau, mu, a0, b0, a1, b1, terms, secp256k1.n);
     }
 
     /**
      *
-     * @param V {Point} Pedersen commitment for which the range is proven
      * @param A {Point} Vector pedersen commitment committing to a_L and a_R the amount split into a vector which is the amount in binary and a vector containing exponents of 2
      * @param S {Point} Vector pedersen commitment committing to s_L and s_R the blinding vectors
-     * @param T1 {Point} Pedersen commitment to tx
-     * @param T2 {Point} Pedersen commitment to tx²
-     * @param tx {BigInt} Polynomial t() evaluated with challenge x
-     * @param txbf {BigInt} Opening blinding factor for t() to verify the correctness of t(x)
-     * @param e {BigInt} Opening e of the combined blinding factors using in A and S to verify correctness of l(x) and r(x)
-     * @param a0 {BigInt} The single element in a after compressing the lx vector
-     * @param b0 {BigInt} The single element in b after compressing the rx vector
+     * @param T1 {Point} Pedersen commitment to dot
+     * @param T2 {Point} Pedersen commitment to dot²
+     * @param dot {BigInt} Polynomial t() evaluated with challenge x
+     * @param taux {BigInt} Opening blinding factor for t() to verify the correctness of t(x)
+     * @param mu {BigInt} Opening mu of the combined blinding factors using in A and S to verify correctness of l(x) and r(x)
+     * @param a0 {BigInt} The first element of the end vector a
+     * @param b0 {BigInt} The first element of the end vector b
+     * @param a1 {BigInt} The second element of the end vector a
+     * @param b1 {BigInt} The second element of the end vector b
      * @param ind {{ L : Point, R : Point}[]} indeterminante variables
-     * @param G {Point} Generator
      * @param order {BigInt} curve order
      */
-    constructor(V, A, S, T1, T2, tx, txbf, e, a0, b0, ind,G, order) {
+    constructor(A, S, T1, T2, dot, taux, mu, a0, b0, a1, b1, ind, order) {
         super();
-        this.V = V;
         this.A = A;
         this.S = S;
         this.T1 = T1;
         this.T2 = T2;
-        this.tx = tx;
-        this.txbf = txbf;
-        this.e = e;
-        this.a0 = a0;
-        this.b0 = b0;
+        this.dot = dot;
+        this.taux = taux;
+        this.mu = mu;
+        this.a = new BigIntVector(order);
+        this.b = new BigIntVector(order);
+        this.a.addElem(a0);
+        this.a.addElem(a1);
+        this.b.addElem(b0);
+        this.b.addElem(b1);
         this.ind = ind;
-        this.G = G;
         this.order = order;
-
-        this.T = new Transcript();
-        this.T.addPoint(this.A);
-        this.T.addPoint(this.S);
-
-        // Calculate the challenges y, z, x by using Fiat Shimar
-        this.y = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
-        this.z = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
-        this.T.addPoint(T1);
-        this.T.addPoint(T2);
-        this.x = Utils.getFiatShamirChallengeTranscript(this.T, this.order);
     }
 
-    verify(low, up) {
+    verify(V, low, up, blindGen=constants.gens.H, valueGen=constants.gens.G) {
         if(low !== 0n ) {
             throw new Error("Currenlty only range proofs from 0 to n are allowed");
         }
-        // Generator H
-        const H = constants.gens.H;
 
-        const T1 = this.T.clone();
+        // Every round of the inner product proof halves the vectors
+        let len = BigInt(up);
+        for( let i = 0; i < this.ind.length; i++ ) {
+            if( len % 2n !== 0n ) { return false; }
+            len /= 2n;
+        }
+        if( this.ind.length === 0 || len !== BigInt(constants.essentials.END_VECTOR_LENGTH) ) { return false; }
 
-        // Orthogonal generator B
-        const B = constants.gens.B;
+        const points = [V, this.A, this.S, this.T1, this.T2];
+        for( let t of this.ind ) { points.push(t.L, t.R); }
+        if( !ProofUtils.isWellFormed(this, points) ) { return false; }
+
+        const { T, y, z, x } = ProofUtils.getChallenges(this, V, up, blindGen, valueGen);
+
         // Indeterminate variable w
-        const w = Utils.getFiatShamirChallengeTranscript(T1, this.order);
+        const w = ProofUtils.getInnerProductChallenge(T, this);
         const wBN = Utils.toBN(w);
-        const Q = B.mul(wBN);
-
-        const y = this.y;
-        const z = this.z;
-        const x = this.x;
+        const Q = valueGen.mul(wBN);
 
         // Now we verify that t() is the right polynomial
         const zsq = Maths.mod(z ** 2n, this.order);
         const y_n = BigIntVector.getVectorToPowerN( y, up, this.order );
         const xsq = Maths.mod(x ** 2n, this.order);
 
-        const leftEq = Utils.getPedersenCommitment(this.tx, this.txbf, this.order, H);
-        const rightEq = this.V.mul(Utils.toBN(zsq)).add(this.G.mul(Utils.toBN(ProofUtils.delta(y_n, z, this.order)))).add(this.T1.mul(Utils.toBN(x))).add(this.T2.mul(Utils.toBN(xsq)));
+        const leftEq = Utils.getPedersenCommitment(this.dot, this.taux, this.order, blindGen, valueGen);
+        const rightEq = V.mul(Utils.toBN(zsq)).add(valueGen.mul(Utils.toBN(ProofUtils.delta(y_n, z, this.order)))).add(this.T1.mul(Utils.toBN(x))).add(this.T2.mul(Utils.toBN(xsq)));
         if( leftEq.eq(rightEq) === false ) { return false; }
 
         // Now prove validity of lx and rx
         // Now prove validity of lx and rx
         const y_ninv = BigIntVector.getVectorToPowerModInvN( y, up, this.order);
-        const vecH = PointVector.getVectorOfPoint(H, up);
-        const vecG = PointVector.getVectorOfPoint(this.G, up);
+        const vecG = PointVector.getVectorShallueVanDeWoestijne('G', up);
+        const vecH = PointVector.getVectorShallueVanDeWoestijne("H", up);
         const vecH2 = vecH.multWithBigIntVector(y_ninv);
 
-        const E = H.mul(Utils.toBN(this.e));
+        const E = blindGen.mul(Utils.toBN(this.mu));
         const Einv = E.neg();
         const Bx = Utils.toBN(x);
         const vec_z = BigIntVector.getVectorWithOnlyScalar(z, up, this.order);
@@ -140,16 +236,16 @@ class CompressedBulletproof extends RangeProof {
 
         if( P1.eq(P2) === false ) { return false; }
 
-        // Now we prove the < lx, rx > = tx relation using the output of inner product proof
+        // Now we prove the < lx, rx > = dot relation using the output of inner product proof
         const P = P1;
-        const c = this.tx;
+        const c = this.dot;
         const cBN = Utils.toBN(c);
 
         // Get challenges u_k via Fiat Shamir
         for( let i = 0; i < this.ind.length; i++ ) {
-            T1.addPoint(this.ind[i].L);
-            T1.addPoint(this.ind[i].R);
-            this.ind[i].u = Utils.getFiatShamirChallengeTranscript(T1, this.order);
+            T.addPoint(this.ind[i].L);
+            T.addPoint(this.ind[i].R);
+            this.ind[i].u = Utils.getFiatShamirChallengeTranscript(T, this.order);
         }
 
         const leftSide = P.add(Q.mul(cBN));
@@ -165,7 +261,7 @@ class CompressedBulletproof extends RangeProof {
         let Gsum = vecG.clone();
         let Hsum = vecH2.clone();
         let i = 0;
-        while (Gsum.length() > 1) {
+        while (Gsum.length() > constants.essentials.END_VECTOR_LENGTH) {
             const Ghi = new PointVector();
             const Glo = new PointVector();
             const Hhi = new PointVector();
@@ -209,14 +305,10 @@ class CompressedBulletproof extends RangeProof {
             const uj2invBN = Utils.toBN(uj2inv);
             det = det.add(Lj.mul(uj2BN)).add(Rj.mul(uj2invBN));
         }
-        const G0 = Gsum.get(0);
-        const H0 = Hsum.get(0);
-        const a0BN = Utils.toBN(this.a0);
-        const b0BN = Utils.toBN(this.b0);
-        const a0b0BN = Utils.toBN(Maths.mod(this.a0 * this.b0, this.order));
+        const a0b0BN = Utils.toBN(Maths.mod(this.a.multVector(this.b).toScalar(), this.order));
 
         const detinv = det.neg();
-        const rightSide = G0.mul(a0BN).add(H0.mul(b0BN)).add(Q.mul(a0b0BN)).add(detinv);
+        const rightSide = Gsum.multWithBigIntVector(this.a).toSinglePoint().add(Hsum.multWithBigIntVector(this.b).toSinglePoint()).add(Q.mul(a0b0BN)).add(detinv);
         return leftSide.eq(rightSide);
     }
 
@@ -234,53 +326,16 @@ class CompressedBulletproof extends RangeProof {
                 return false;
             }
         }
-        return this.V.eq(e.V) &&
-            this.A.eq(e.A) &&
+        return this.A.eq(e.A) &&
             this.S.eq(e.S) &&
             this.T1.eq(e.T1) &&
             this.T2.eq(e.T2) &&
-            this.tx === e.tx &&
-            this.txbf === e.txbf &&
-            this.e === e.e &&
+            this.dot === e.dot &&
+            this.taux === e.taux &&
+            this.mu === e.mu &&
             this.a0 === e.a0 &&
             this.b0 === e.b0 &&
-            this.G.eq(e.G) &&
             this.order === e.order;
-    }
-
-    /**
-     * Get CompressedBulletproof from serialzed
-     * json string
-     *
-     * @param str {string}
-     * @return {CompressedBulletproof}
-     */
-    static fromJsonString(str) {
-        const obj = JSON.parse(str);
-
-        const intTerms = [];
-        for( let intT of obj.ind ) {
-            intTerms.push({
-                L : ec.keyFromPublic(intT.L, 'hex').pub,
-                R : ec.keyFromPublic(intT.R, 'hex').pub,
-            });
-        }
-
-        return new CompressedBulletproof(
-            ec.keyFromPublic(obj.V, 'hex').pub,
-            ec.keyFromPublic(obj.A, 'hex').pub,
-            ec.keyFromPublic(obj.S, 'hex').pub,
-            ec.keyFromPublic(obj.T1, 'hex').pub,
-            ec.keyFromPublic(obj.T2, 'hex').pub,
-            BigInt(obj.tx),
-            BigInt(obj.txbf),
-            BigInt(obj.e),
-            BigInt(obj.a0),
-            BigInt(obj.b0),
-            intTerms,
-            ec.keyFromPublic(obj.G, 'hex').pub,
-            BigInt(obj.order)
-        );
     }
 
     toJson(pp=false) {
@@ -293,33 +348,49 @@ class CompressedBulletproof extends RangeProof {
         }
 
         const obj = {
-            V : this.V.encode('hex'),
             A : this.A.encode('hex'),
             S : this.S.encode('hex'),
             T1 : this.T1.encode('hex'),
             T2 : this.T2.encode('hex'),
-            tx : '0x' + this.tx.toString(16),
-            txbf : '0x' + this.txbf.toString(16),
-            e : '0x' + this.e.toString(16),
-            a0 : '0x' + this.a0.toString(16),
-            b0 : '0x' + this.b0.toString(16),
+            dot : '0x' + this.dot.toString(16),
+            taux : '0x' + this.taux.toString(16),
+            mu : '0x' + this.mu.toString(16),
+            a0 : '0x' + this.a.get(0).toString(16),
+            b0 : '0x' + this.b.get(0).toString(16),
+            a1 : '0x' + this.a.get(1).toString(16),
+            b1 : '0x' + this.b.get(1).toString(16),
             ind : intTerms,
-            G : this.G.encode('hex'),
             order : '0x' + this.order.toString(16)
         };
 
         return pp ? JSON.stringify(obj, null, 2) : JSON.stringify(obj);
     }
 
-    /**
-     * Structure as given in secp256k1-zkp
-     * t, tau_x, mu, a, b, A, S, T_1, T_2, {L_i}, {R_i}
-     *               5 scalar + [4 + 2log(n)] ge
-     *
-     * t
-     *
-     */
     toBytes() {
+        // First we have dot and tx_bf (negate?)
+        let byteString = "";
+        const tauxneg = cryptoutils.modInv(this.taux, this.order);
+        byteString += Utils.encodeBigIntScalar(tauxneg);
+        // mu scalar
+        const muneg = cryptoutils.modInv(this.mu, this.order);
+        byteString += Utils.encodeBigIntScalar(muneg);
+        // Now we encode commitments A,S,T1,T2
+        byteString += Utils.encodePoints([this.A, this.S, this.T1, this.T2]);
+        // dot
+        byteString += Utils.encodeBigIntScalar(this.dot);
+        // End vector elements
+        byteString += Utils.encodeBigIntScalar(this.a.get(0));
+        byteString += Utils.encodeBigIntScalar(this.b.get(0));
+        byteString += Utils.encodeBigIntScalar(this.a.get(1));
+        byteString += Utils.encodeBigIntScalar(this.b.get(1));
+        // Li, Ri
+        const points = [];
+        for( let elems of this.ind ) {
+            points.push(elems.L);
+            points.push(elems.R);
+        }
+        byteString += Utils.encodePoints(points);
+        return byteString
     }
 }
 

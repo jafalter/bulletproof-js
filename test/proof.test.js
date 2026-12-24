@@ -42,7 +42,7 @@ describe('Tests for the rangeproof', () => {
         const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
 
         const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n);
-        assert(prf.verify(low, upper));
+        assert(prf.verify(V, low, upper));
     }).timeout(testTimeout);
 
     it('Should create an uncompressed Bulletproof serialize and deserialize correctly', () => {
@@ -100,27 +100,133 @@ describe('Tests for the rangeproof', () => {
     });
 
     it('Should compress the UncompressedBulletproof into a compressed one, which should verify', () => {
-        const prf = UncompressedBulletproof.fromJsonString(serUncProof);
-        const compr = prf.compressProof(true);
-        assert(compr.verify(0n, 64n));
+        const x = 1897278917812981289198n;
+        const val = 25n;
+        const low = 0n;
+        const upper = 64n;
+
+        const G = ec.g;
+        const H = constants.gens.H;
+        const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
+
+        const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n);
+        const compr = prf.compressProof(V);
+        assert(compr.verify(V, 0n, 64n));
+    }).timeout(testTimeout);
+
+    it('Should create a Proof with H as valueGen and G as blindingG (as it is done in Grin)', () => {
+        const x = 1897278917812981289198n;
+        const val = 25n;
+        const low = 0n;
+        const upper = 64n;
+
+        const G = ec.g;
+        const H = constants.gens.H;
+        const V = Utils.getPedersenCommitment(val, x, secp256k1.n, G, H);
+
+        const prf = Factory.computeBulletproof(val, x, V, H, G, low, upper, secp256k1.n);
+        const compr = prf.compressProof(V, G, H, true);
+        assert(compr.verify(V, 0n, 64n, G, H));
     }).timeout(testTimeout);
 
     it('Should fail when verifing a uncompressed proof with invalid ranges', () => {
-        const prf = UncompressedBulletproof.fromJsonString(serUncProof);
-        assert(!prf.verify(0n, 63n));
+        const x = 1897278917812981289198n;
+        const val = 25n;
+        const low = 0n;
+        const upper = 64n;
+
+        const G = ec.g;
+        const H = constants.gens.H;
+        const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
+
+        const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n);
+        assert(!prf.verify(V,0n, 63n));
     }).timeout(testTimeout);
 
     it('Should fail when verifing a compressed proof with invalid ranges', () => {
-        const prf = CompressedBulletproof.fromJsonString(serComProof);
-        assert(!prf.verify(0n, 63n));
+        const x = 1897278917812981289198n;
+        const val = 25n;
+        const low = 0n;
+        const upper = 64n;
+
+        const G = ec.g;
+        const H = constants.gens.H;
+        const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
+
+        const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n);
+        assert(!prf.verify(V,0n, 63n));
     }).timeout(testTimeout);
 
     it('Should serialize and deserialize a compressed proof correctly', () => {
         const prf = UncompressedBulletproof.fromJsonString(serUncProof);
-        const compr = prf.compressProof(true);
+        const V = ec.keyFromPublic(JSON.parse(serUncProof).V, 'hex').pub;
+        const compr = prf.compressProof(V);
         const ser = compr.toJson();
         const des = CompressedBulletproof.fromJsonString(ser);
         compr.equals(des);
+    }).timeout(testTimeout);
+
+    it('Should test point serialization', () => {
+        const G = ec.g;
+        const H = constants.gens.H;
+        const V1 = Utils.getPedersenCommitment(89719823n, 8912738912n, secp256k1.n, H);
+        const V2 = Utils.getPedersenCommitment(5452823n, 8912724n, secp256k1.n, H);
+        const V3 = Utils.getPedersenCommitment(89231823n, 8912738912n, secp256k1.n, H);
+        const V4 = Utils.getPedersenCommitment(89719122n, 112n, secp256k1.n, H);
+        const bytes = Utils.encodePoints([V1,V2,V3,V4]);
+        const offShouldBe = '0' + parseInt("1110", 2).toString(16);
+        assert(bytes.length === 258);
+        assert(bytes.substr(0,2) === offShouldBe);
+    });
+
+    it('Should test point serialization with more then 8 points', () => {
+        const G = ec.g;
+        const H = constants.gens.H;
+        const V1 = Utils.getPedersenCommitment(89719823n, 8912738912n, secp256k1.n, H);
+        const V2 = Utils.getPedersenCommitment(5452823n, 8912724n, secp256k1.n, H);
+        const V3 = Utils.getPedersenCommitment(89231823n, 8912738912n, secp256k1.n, H);
+        const V4 = Utils.getPedersenCommitment(89719122n, 112n, secp256k1.n, H);
+        const V5 = Utils.getPedersenCommitment(89719823n, 8912738912n, secp256k1.n, H);
+        const V6 = Utils.getPedersenCommitment(5452823n, 8912724n, secp256k1.n, H);
+        const V7 = Utils.getPedersenCommitment(89231823n, 8912738912n, secp256k1.n, H);
+        const V8 = Utils.getPedersenCommitment(89719122n, 112n, secp256k1.n, H);
+        const V9 = Utils.getPedersenCommitment(5452823n, 8912724n, secp256k1.n, H);
+        const bytes = Utils.encodePoints([V1,V2,V3,V4,V5,V6,V7,V8,V9]);
+        assert(bytes.length === 64 * 9 + 4);
+        assert(bytes.substr(0,4) === 'ee01');
+    });
+
+    it('Should serialize a compressed proof correctly to bytes', () => {
+        const x = 1897278917812981289198n;
+        const val = 25n;
+        const low = 0n;
+        const upper = 64n;
+
+        const G = ec.g;
+        const H = constants.gens.H;
+        const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
+
+        const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n);
+        const compr = prf.compressProof(V);
+        const byteString = compr.toBytes();
+        assert(byteString.length === 1350);
+    }).timeout(testTimeout);
+
+    it('Should serialize compr proof to bytes and deserialize correctly', () => {
+        const x = 1897278917812981289198n;
+        const val = 25n;
+        const low = 0n;
+        const upper = 64n;
+
+        const G = ec.g;
+        const H = constants.gens.H;
+        const V = Utils.getPedersenCommitment(val, x, secp256k1.n, H);
+
+        const prf = Factory.computeBulletproof(val, x, V, G, H, low, upper, secp256k1.n);
+        const compr = prf.compressProof(V);
+        const bytes = compr.toBytes();
+        const deser = CompressedBulletproof.fromByteString(bytes, 5);
+        assert(compr.equals(deser));
     }).timeout(testTimeout);
 
     it('Should test the basis of the inner product compression', () => {
@@ -129,11 +235,10 @@ describe('Tests for the rangeproof', () => {
         const order = secp256k1.n;
         const G = ec.g;
         const H = constants.gens.H;
-        const B = constants.gens.B;
 
         const w = 2n;
         const wBN = Utils.toBN(w);
-        const Q = B.mul(wBN);
+        const Q = G.mul(wBN);
 
         const Gs = BigIntVector.getVectorWithOnlyScalar(1n, 4, order);
         const Hs = BigIntVector.getVectorWithOnlyScalar(1n, 4, order);

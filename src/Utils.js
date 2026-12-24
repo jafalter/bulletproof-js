@@ -66,13 +66,12 @@ class Utils {
         if( typeof n !== 'bigint' ) {
             throw new Error("Please provide n as a BigInt value");
         }
-        else {
-            const hex = Utils.sha256strtohex(ts.toString());
-            const num = Maths.mod(BigInt('0x' + hex), n);
-            const p = ec.g.mul(num);
-            ts.addPoint(p);
-            return retPoint ? p : num;
-        }
+
+        const hex = Utils.sha256strtohex(ts.toString());
+        const num = Maths.mod(BigInt('0x' + hex), n);
+        const p = ec.g.mul(num);
+        ts.addPoint(p);
+        return retPoint ? p : num;
     }
 
     /**
@@ -115,16 +114,65 @@ class Utils {
      * @param v {BigInt} The value we want to commit to
      * @param x {BigInt} The blinding factor
      * @param n {BigInt} Optional group order
-     * @param H {Point} Second generator point used in the commitment
+     * @param blindingGen {Point} Blinding generator point (default is H)
+     * @param valueGen {Point} Optional value generator (default is G)
      */
-    static getPedersenCommitment(v, x, n=false, H=false) {
-        const G = ec.g;
-        if( !H ) {
-            H = constants.gens.H;
-        }
+    static getPedersenCommitment(v, x, n=false, blindingGen=constants.gens.H, valueGen=constants.gens.G) {
         const x_BN = Utils.toBN(n ? Maths.mod(x, n) : x);
-        const v_BN = Utils.toBN(n ? Maths.mod(v, n) : x);
-        return G.mul(v_BN).add(H.mul(x_BN))
+        const v_BN = Utils.toBN(n ? Maths.mod(v, n) : v);
+
+        return valueGen.mul(v_BN).add(blindingGen.mul(x_BN))
+    }
+
+    /**
+     * @param bint {BigInt}
+     * @return {string}
+     */
+    static encodeBigIntScalar(bint) {
+        return bint.toString(16).padStart(64, '0');
+    }
+
+    /**
+     * Encode points how it is done in libsec with the offset byte
+     *
+     * @param points Point[]
+     */
+    static encodePoints(points) {
+        let output = "";
+        const offsets = [];
+        const nmbrOffsets = Math.ceil(points.length / 8);
+        for ( let i = 0; i < nmbrOffsets; i++ ) {
+            offsets.push([0,0,0,0,0,0,0,0]);
+        }
+        let offsetindex = 0;
+        let offset = offsets[offsetindex];
+        let counter = 0;
+        for ( let j = 0; j < points.length; j++ ) {
+            if( counter >= 8 ) {
+                counter = 0;
+                offsetindex++;
+                offset = offsets[offsetindex];
+            }
+            const p = points[j];
+            // Check the last bit of y
+            const neg = !(BigInt(p.y.toString()) % 2n === 0n);
+            if( neg ) {
+                const ix = 7 - Maths.mod(j, 8);
+                offset[ix] = 1;
+            }
+            counter++;
+            output += this.encodeBigIntScalar(BigInt('0x' + p.x.toString(16)));
+        }
+        // Prepend the offset bytes
+        let offsetStr = "";
+        for( let o of offsets ) {
+            const joined = o.join('');
+            const b1 = parseInt(joined.substr(0,4), 2);
+            const b2 = parseInt(joined.substr(4,4), 2);
+            offsetStr += b1.toString(16);
+            offsetStr += b2.toString(16);
+        }
+        return offsetStr + output;
     }
 
     /**
@@ -132,19 +180,17 @@ class Utils {
      *
      * @param l {Vector} Vector 1
      * @param r {Vector} Vector 2
+     * @param vecG {PointVector} G vector
+     * @param vecH {PointVector} H vector
      * @param x {BigInt} blinding factor
      * @param n {BigInt} optional group order
-     * @param H {Point} second Generator (If non provided we sha256 hash G)
+     * @param blindGen {Point} second Generator (If non provided we sha256 hash G)
      * @return {Point}
      */
-    static getVectorPedersenCommitment(l, r, x, n=false, H=false) {
-        const G = ec.g;
-        if( !H ) {
-            H = constants.gens.H;
-        }
-        const P1 = l.multVectorWithPointToPoint(G);
-        const P2 = r.multVectorWithPointToPoint(H);
-        const B = H.mul(Utils.toBN(x));
+    static getVectorPedersenCommitment(l, r, vecG, vecH, x, n=false, blindGen=constants.gens.H) {
+        const P1 = vecG.multWithBigIntVector(l).toSinglePoint();
+        const P2 = vecH.multWithBigIntVector(r).toSinglePoint();
+        const B = blindGen.mul(Utils.toBN(x));
         return P1.add(P2).add(B);
     }
 }

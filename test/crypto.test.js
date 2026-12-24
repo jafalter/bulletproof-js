@@ -114,4 +114,10 @@ describe('Tests for some of the crypto stuff', () => {
 
         assert(T1.mul(xBN).eq(T1cmp));
     });
+
+    it('Should commit to the value when no group order is provided', () => {
+        const withOrder = Utils.getPedersenCommitment(25n, 777n, constants.secp256k1.n);
+        assert(Utils.getPedersenCommitment(25n, 777n).eq(withOrder));
+        assert(!Utils.getPedersenCommitment(26n, 777n).eq(withOrder));
+    });
 });

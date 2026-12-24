@@ -1,14 +1,35 @@
+/**
+ * Fiat Shamir transcript. Everything the verifier relies on has to be added
+ * before the challenge which depends on it is computed, otherwise a prover
+ * can choose that value after seeing the challenge and forge proofs.
+ */
 class Transcript {
 
+    /**
+     * Start a transcript which is bound to the statement being proven
+     *
+     * @param V {Point} pedersen commitment for which the range is proven
+     * @param up {BigInt} upper bound of the range (exponent of 2)
+     * @param blindGen {Point} blinding factor generator
+     * @param valueGen {Point} value generator
+     * @return {Transcript}
+     */
+    static forStatement(V, up, blindGen, valueGen) {
+        const t = new Transcript();
+        t.addScalar(BigInt(up));
+        t.addPoint(blindGen);
+        t.addPoint(valueGen);
+        t.addPoint(V);
+        return t;
+    }
+
     constructor() {
-        this.points = [];
+        this.elems = [];
     }
 
     clone() {
         const t = new Transcript();
-        for(let p of this.points) {
-            t.addPoint(p);
-        }
+        t.elems = this.elems.slice();
         return t;
     }
 
@@ -16,7 +37,14 @@ class Transcript {
      * @param p {Point}
      */
     addPoint(p) {
-        this.points.push(p);
+        this.elems.push(p.encode('hex'));
+    }
+
+    /**
+     * @param s {BigInt}
+     */
+    addScalar(s) {
+        this.elems.push(s.toString(16).padStart(64, '0'));
     }
 
     /**
@@ -26,16 +54,10 @@ class Transcript {
      * @return {string}
      */
     toString() {
-        if( this.points.length === 0 ) {
+        if( this.elems.length === 0 ) {
             throw new Error("Can't serialize empty transcript");
         }
-        else {
-            let str = "";
-            for(let i = 0; i < this.points.length; i++ ) {
-                str += this.points[0].encode('hex');
-            }
-            return str;
-        }
+        return this.elems.join('');
     }
 }
 
