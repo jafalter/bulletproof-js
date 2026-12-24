@@ -2,7 +2,6 @@ const fs = require('fs');
 const path = require('path');
 const EC = require('elliptic').ec;
 const assert = require('assert');
-const BigIntBuffer = require('bigint-buffer');
 
 const CompressedBulletproof = require('../src/CompressedBulletproof');
 const ProofFactory = require('../src/ProofFactory');
@@ -30,8 +29,6 @@ describe('Integration Tests with other bulletproof libraries', () => {
     it('Should create the pedersen commitment as libsec for same input', () => {
         //const value = 1234n;
         //const bfstr = "   i am not a blinding factor   ";
-        //const bfbytes = Buffer.from(bfstr);
-        //const bf = BigIntBuffer.toBigIntBE(bfbytes);
         //const bf = BigInt('0x2020206920616d206e6f74206120626c696e64696e6720666163746f72202020');
         const bf = BigInt('0x2020206920616d206e6f74206120626c696e64696e6720666163746f72202020');
         const value = BigInt('0x00000000000000000000000000000000000000000000000000000000000004d2');
