@@ -1,6 +1,6 @@
 # bulletproof-js
 
-[![Coverage Status](https://coveralls.io/repos/github/jafalter/bulletproof-js/badge.svg?branch=jafalter-patch-1)](https://coveralls.io/github/jafalter/bulletproof-js?branch=jafalter-patch-1)
+[![Coverage Status](https://coveralls.io/repos/github/jafalter/bulletproof-js/badge.svg?branch=master)](https://coveralls.io/github/jafalter/bulletproof-js?branch=master)
 
 > **Security warning:** All versions before the fix of [#14](https://github.com/jafalter/bulletproof-js/issues/14),
 > including the ones released on npm up to 1.0.7, are insecure. Anyone can forge range proofs which those versions accept.
